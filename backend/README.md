@@ -255,3 +255,115 @@ Ver detalhes completos em [`docs/data-model.md § Decisões arquiteturais`](docs
 | D9 | Simulador usa número fictício E.164; `channel = simulator` |
 
 Restam 5 perguntas do lado do CRM (CQ1–CQ5) detalhadas em `docs/data-model.md`.
+
+---
+
+## Fase 2 — Modelo de dados
+
+**Branch:** `feature/data-model` | **Data:** 2026-11-17
+
+### Tabelas criadas (15)
+
+| Tabela | Descrição |
+|--------|-----------|
+| `clinics` | Clínicas multi-tenant com `slug`, `timezone`, configurações JSONB e `is_active` |
+| `users` | Usuários do sistema (`superadmin`, `admin`, `attendant`, `professional`); `clinic_id` nulo para superadmin |
+| `specialties` | Especialidades por clínica com unicidade `(clinic_id, name)` |
+| `professionals` | Profissionais de saúde; vínculo 1:1 opcional com `users` via `user_id` |
+| `professional_specialties` | Tabela de junção N:N entre profissionais e especialidades |
+| `insurances` | Convênios por clínica com unicidade `(clinic_id, name)` |
+| `availability_rules` | Regras semanais de disponibilidade por profissional (`weekday 0–6`, `start_time`, `end_time`) |
+| `availability_blocks` | Bloqueios pontuais (férias, feriados, folgas) com `starts_at`/`ends_at` |
+| `patients` | Pacientes com `phone` único por clínica, `anonymized_at` para LGPD |
+| `appointments` | Agendamentos com `status`, `payment_type`, `source`, cadeia de remarcação via `rescheduled_from_id` |
+| `conversations` | Conversas WhatsApp/simulador por `contact_phone`; uma aberta por canal+telefone+clínica |
+| `messages` | Mensagens de cada conversa com `direction`, `sender_type`, `delivery_status` e `external_id` opcional |
+| `human_handoffs` | Passagens de conversa ao atendimento humano com `requested_by`, `accepted_by`, timestamps |
+| `knowledge_documents` | Base de conhecimento com `category`, `content` e `search_vector` TSVECTOR gerado automaticamente |
+| `audit_logs` | Log imutável de ações do sistema (`actor_type`, `resource_type`, `action`, `diff` JSONB) |
+
+### Extensões e configurações PostgreSQL
+
+- **`btree_gist`** — necessária para a restrição EXCLUDE em `appointments`
+- **`unaccent`** — remove acentos na busca full-text
+- **`pt_unaccent`** — configuração FTS: cópia de `pg_catalog.portuguese` com mapeamento `hword/hword_part/word` → `unaccent, portuguese_stem`
+
+### Restrições e índices notáveis
+
+| Tipo | Tabela | Descrição |
+|------|--------|-----------|
+| `EXCLUDE USING gist` | `appointments` | Bloqueia sobreposição de horários para o mesmo profissional quando `status IN ('pending', 'confirmed')` |
+| Partial unique index | `conversations` | Um único par `(clinic_id, channel, contact_phone)` com `status <> 'closed'` |
+| Partial unique index | `messages` | `external_id` único quando não-nulo (idempotência de webhooks) |
+| `GIN` index | `knowledge_documents` | Índice em `search_vector` para busca full-text eficiente |
+| CHECK | `appointments` | `ends_at > starts_at`, `insurance_id` obrigatório quando `payment_type = 'insurance'` |
+| CHECK | `availability_rules` | `end_time > start_time`, `weekday BETWEEN 0 AND 6` |
+| CHECK | `availability_blocks` | `ends_at > starts_at` |
+| Performance indexes | `appointments` | `(clinic_id, professional_id, starts_at)`, `(clinic_id, status)` |
+| Performance indexes | `conversations` | `(clinic_id, status, last_message_at)` |
+| Performance indexes | `messages` | `(conversation_id, created_at)` |
+
+### Migração Alembic
+
+Arquivo: `alembic/versions/0001_initial_schema.py`
+
+- Migração **manual** (não autogenerada) para controle total de DDL
+- `upgrade`: cria extensões → FTS config → 15 tabelas → restrição EXCLUDE → índices parciais → índices de performance
+- `downgrade`: desfaz tudo em ordem inversa, incluindo `DROP TEXT SEARCH CONFIGURATION`, `DROP EXTENSION`
+
+### Repositório base e concretos
+
+`app/repositories/base.py` — `BaseRepository[ModelT: Base]` (Python 3.12 genérico):
+- `get(session, id, clinic_id)` — busca por PK sempre filtrando por clínica
+- `list(session, clinic_id, page, page_size, include_inactive, **filters)` — paginado, filtra `is_active` automaticamente quando o model tem a coluna
+- `create(session, data)`, `update(session, id, clinic_id, data)`, `deactivate(session, id, clinic_id)`
+
+Repositórios concretos (um por tabela):
+
+| Repositório | Método extra |
+|-------------|-------------|
+| `UserRepository` | `get_by_email(session, email)` — busca global (sem clinic_id) |
+| `ProfessionalRepository` | `set_specialties(session, professional_id, specialty_ids)` — replace atômico |
+| `AvailabilityRuleRepository` | `replace_for_professional(session, clinic_id, professional_id, rules)` |
+| `PatientRepository` | `get_by_phone(session, clinic_id, phone)` |
+| `AppointmentRepository` | `get_pending_reschedule(session, clinic_id, original_id)` |
+| `ConversationRepository` | `get_open_by_phone(session, clinic_id, channel, phone)` |
+| `KnowledgeDocumentRepository` | `search(session, clinic_id, query, limit)` — FTS com `websearch_to_tsquery` + `ts_rank` |
+| `AuditLogRepository` | `log(session, **kwargs)` — wrapper de criação |
+
+### Seed (`make seed`)
+
+Script idempotente em `scripts/seed.py`. Detecta registros existentes por email/slug/telefone e pula se já criados.
+
+**Clínica Exemplo** (`clinica-exemplo`)
+- 1 admin + 2 atendentes + 2 usuários de profissional
+- 4 profissionais (2 com login, 2 sem): Clara (Cardiologia), Bruno (Neurologia), Ana (Clínica Geral), Pedro (Ortopedia)
+- 4 especialidades, 3 convênios (Unimed, Bradesco Saúde, Sem Convênio)
+- Regras de disponibilidade variadas por profissional + 1 bloqueio de clínica (feriado) + 1 bloqueio de profissional (folga)
+- 8 documentos de conhecimento (FAQ, políticas, preparação, preços)
+- 5 pacientes, 6 agendamentos em todos os status (pending, confirmed, completed, no_show, cancelled, remarcação)
+
+**Clínica Teste B** (`clinica-teste-b`) — para validar isolamento multi-tenant
+- 1 admin, 1 paciente com mesmo telefone da Clínica Exemplo
+
+**Superadmin global** — `superadmin@clinia.dev` / `clinia123`
+
+Todos os logins e senha são impressos ao final da execução.
+
+### Testes criados
+
+| Arquivo | Testes |
+|---------|--------|
+| `tests/integration/test_data_model.py` | EXCLUDE bloqueia sobreposição (confirmed+pending), permite com cancelled, permite sem sobreposição; conversa única aberta por telefone, nova permitida após fechada; telefone de paciente único por clínica, permitido entre clínicas; FTS encontra "Preparação para exames" com query "preparacao exame" |
+| `tests/integration/test_migration.py` | `downgrade base → upgrade head → downgrade base` via subprocess (evita conflito com event loop do pytest-asyncio); restaura schema com `create_all()` ao final |
+
+### Decisões tomadas
+
+| Decisão | Escolha |
+|---------|---------|
+| Coluna `search_vector` | `Computed(..., persisted=True)` via `GENERATED ALWAYS AS ... STORED` — atualizado automaticamente pelo PostgreSQL, sem trigger |
+| `AvailabilityRule` sem `is_active` | Regras são deletadas fisicamente; não faz sentido desativar uma regra, apenas remover |
+| `Patient` sem `is_active` | Paciente não é desativado; LGPD é tratada via `anonymized_at` |
+| `AuditLog` sem `updated_at` | Log é imutável; usa `CreatedAtMixin` apenas |
+| `Generic` Python 3.12 | `BaseRepository[ModelT: Base]` usa PEP 695 (sem `TypeVar` + `Generic`) |
+| `ClinicMixin.clinic_id` como `declared_attr` | Permite que subclasses tenham `clinic_id` declarado dinamicamente sem conflito de herança múltipla |
