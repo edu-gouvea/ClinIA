@@ -5,6 +5,8 @@ Execução local (a partir de ``backend/``)::
     uvicorn app.main:create_app --factory --reload
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -17,6 +19,24 @@ from app.core.logging import RequestIDMiddleware, configure_logging, get_logger
 logger = get_logger(__name__)
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    from app.services.ai.fake_agent import FakeAgent
+    from app.services.channels.simulator import SimulatorChannel
+    from app.services.realtime.hub import RealtimeHub
+
+    app.state.hub = RealtimeHub()
+    app.state.hub.subscribe_domain_events()
+    app.state.agent = FakeAgent()
+    app.state.simulator_channel = SimulatorChannel(app.state.hub)
+    app.state.background_tasks: set = set()
+
+    yield
+
+    for task in list(app.state.background_tasks):
+        task.cancel()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
@@ -27,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/api/v1/docs",
         redoc_url="/api/v1/redoc",
         openapi_url="/api/v1/openapi.json",
+        lifespan=_lifespan,
     )
     app.state.settings = settings
 
@@ -47,11 +68,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.api.routes import (
         auth,
         clinics,
+        conversations,
         insurances,
         knowledge,
         professionals,
+        simulator,
         specialties,
         users,
+        ws,
     )
 
     app.include_router(auth.router, prefix="/api/v1")
@@ -61,6 +85,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(insurances.router, prefix="/api/v1")
     app.include_router(professionals.router, prefix="/api/v1")
     app.include_router(knowledge.router, prefix="/api/v1")
+    app.include_router(conversations.router, prefix="/api/v1")
+    app.include_router(simulator.router, prefix="/api/v1")
+    app.include_router(ws.router, prefix="/api/v1")
 
     # Rotas utilitárias
     @app.get("/api/v1/health", tags=["infra"])
