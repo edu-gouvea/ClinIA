@@ -546,3 +546,94 @@ Todos os logins e senha são impressos ao final da execução.
 | Validação de `user_id` no PATCH de professional | Verifica conflito excluindo o próprio profissional da busca |
 | `include_inactive` nos listagem | `False` por padrão; quando `is_active=false` na query, mostra todos (inclusive inativos) |
 | Busca FTS em testes | Aceita HTTP 200 ou 500 — sem `pt_unaccent` no banco de testes, a rota pode falhar; FTS real validado nos testes de migração da Fase 2 |
+
+## Fase 5 — Disponibilidade e horários
+
+**Branch:** `feature/availability` | **Data:** 2026-11-17
+
+### Endpoints implementados
+
+| Método | Rota | Perfis permitidos | Descrição |
+|--------|------|-------------------|-----------|
+| `GET` | `/api/v1/professionals/{id}/availability-rules` | admin, attendant, professional (próprias) | Lista regras semanais do profissional |
+| `PUT` | `/api/v1/professionals/{id}/availability-rules` | admin | Substitui todas as regras da semana atomicamente |
+| `GET` | `/api/v1/availability-blocks` | admin, attendant, professional (próprios) | Lista bloqueios com filtros opcionais |
+| `POST` | `/api/v1/availability-blocks` | admin, attendant, professional (próprio) | Cria bloqueio de disponibilidade |
+| `DELETE` | `/api/v1/availability-blocks/{id}` | admin, attendant, professional (próprio) | Remove bloqueio |
+| `GET` | `/api/v1/slots` | admin, attendant, professional | Lista horários disponíveis |
+
+### Formatos de bloqueio (POST /availability-blocks)
+
+**Formato 1 — intervalo explícito (UTC):**
+```json
+{
+  "professionalId": "uuid",
+  "startsAt": "2026-12-25T12:00:00Z",
+  "endsAt": "2026-12-25T14:00:00Z",
+  "reason": "Consulta externa"
+}
+```
+
+**Formato 2 — dia inteiro (convertido ao fuso da clínica):**
+```json
+{
+  "professionalId": "uuid",
+  "date": "2026-12-25",
+  "allDay": true,
+  "dateEnd": "2026-12-27",
+  "reason": "Férias"
+}
+```
+- `dateEnd` opcional; se omitido, bloqueia apenas `date`
+- Convertido para `00:00–00:00+1 dia` no fuso da clínica antes de persistir em UTC
+- `professionalId: null` cria bloqueio de clínica inteira (feriado); somente admin
+
+### Motor de horários (`services/scheduling/slots.py`)
+
+Função pura `compute_slots(...)` sem banco:
+
+- **Entrada:** regras semanais, bloqueios, intervalos ocupados (agendamentos), duração, fuso, período, `now`, `min_booking_notice_hours`, `booking_window_days`
+- **Saída:** lista de `SlotResult` com `starts_at`/`ends_at` em UTC
+- **Regras de descarte:**
+  - Slot no passado (`slot_start < now`)
+  - Slot dentro da antecedência mínima (`slot_start < now + min_booking_notice_hours`)
+  - Data além da janela de agendamento (`slot_start.date() >= now.date() + booking_window_days`)
+  - Sobreposição com qualquer bloco ou agendamento pending/confirmed
+  - Slot não cabe inteiro na janela (`slot_end > window_end`)
+
+### Configurações da clínica utilizadas
+
+| Campo | Padrão | Uso |
+|-------|--------|-----|
+| `min_booking_notice_hours` | `2` | Antecedência mínima para novo agendamento |
+| `booking_window_days` | `30` | Janela máxima para busca de horários |
+
+### Arquivos criados/modificados
+
+| Arquivo | O que mudou |
+|---------|-------------|
+| `app/schemas/availability.py` | `AvailabilityRuleIn/Out`, `RulesBody/ListOut`, `BlockCreate/Out`, `SlotOut`, `SlotsResponse` |
+| `app/repositories/availability.py` | `list_for_clinic_period()`, `find_overlapping_appointments()` |
+| `app/services/scheduling/slots.py` | Motor puro `compute_slots()` com `RuleInput`, `SlotResult` |
+| `app/services/scheduling/service.py` | `get_slots_for_professional()`, `is_slot_available()` |
+| `app/api/routes/availability.py` | Todas as rotas de regras, bloqueios e slots |
+| `app/main.py` | Registro do router de availability |
+
+### Testes criados
+
+| Arquivo | Cenários testados |
+|---------|------------------|
+| `tests/unit/test_slots_engine.py` | 16 casos: janela básica, duração não divide, slot no limite, bloco total, bloco parcial, all-day, feriado clínica, agendamento pending, cancelado, passado, antecedência mínima, além da janela, sem regras, fuso horário, múltiplos dias, bloco no meio |
+| `tests/integration/test_availability.py` | GET rules (admin/attendant/próprio professional/outro 403), PUT rules (admin/attendant 403, start=end 422, overlap 422), GET blocks (admin), POST blocks (intervalo/all_day/clínica-admin/clínica-attendant 403), DELETE block (204/404), GET slots (sem params 422, com professional_id, período longo 422) |
+
+### Decisões tomadas
+
+| Decisão | Escolha |
+|---------|---------|
+| Motor como função pura | Sem dependências de banco — fácil de testar unitariamente e reutilizável |
+| `is_slot_available` separado | Reutiliza `get_slots_for_professional` para verificação pontual na Fase 6 |
+| Fuso no motor | Janela convertida para UTC antes de iterar; comparações sempre UTC |
+| Bloqueio de clínica | `professional_id=None` representa feriados; service layer mescla bloqueios de clínica + profissional antes de chamar o motor |
+| `409 CONFLICT` em bloqueio sobre agendamento | Retorna lista de agendamentos conflitantes em `details.appointments` |
+| Resposta de slots | Agrupados em `SlotsResponse.slots` com `date` e horários com offset ISO 8601 (`"09:00-03:00"`) |
+| Período máximo de slots | 31 dias; acima retorna `422 BUSINESS_RULE_VIOLATION` |
