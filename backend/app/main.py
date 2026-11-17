@@ -46,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Routers
     from app.api.routes import (
         auth,
+        availability,
         clinics,
         insurances,
         knowledge,
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(insurances.router, prefix="/api/v1")
     app.include_router(professionals.router, prefix="/api/v1")
     app.include_router(knowledge.router, prefix="/api/v1")
+    app.include_router(availability.router, prefix="/api/v1")
 
     # Rotas utilitárias
     @app.get("/api/v1/health", tags=["infra"])
