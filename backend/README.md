@@ -733,3 +733,84 @@ Cada ação registra entrada em `audit_logs`: `appointment.created`, `appointmen
 | `rescheduled_from` lazy | Carregado com `session.refresh(appt, ["rescheduled_from"])` apenas no GET /{id} e /reschedule |
 | `is_patient=False` no `/cancel` HTTP | O parâmetro `is_patient` é interno ao service; a rota HTTP não valida antecedência (admin/attendant têm permissão livre) |
 | Professional no GET /appointments | Filtra automaticamente por `linked_professional.id` e ignora o `professional_id` da query |
+
+---
+
+## Fase 7 — Ferramentas do agente
+
+**Branch:** `feature/agent-tools` | **Data:** 2026-11-17
+
+### Objetivo
+
+Define o contrato entre qualquer agente de IA e o backend. O agente nunca acessa o banco diretamente — só chama ferramentas via `ToolRegistry`.
+
+### Ferramentas implementadas (12)
+
+| Ferramenta | Descrição |
+|------------|-----------|
+| `get_clinic_info` | Nome, endereço, telefone, fuso e configurações da clínica |
+| `list_specialties` | Especialidades ativas da clínica |
+| `list_professionals` | Profissionais ativos; filtro opcional por `specialty_id` |
+| `list_insurances` | Convênios aceitos |
+| `check_insurance` | Verifica convênio por nome (sem acento, case-insensitive) |
+| `search_knowledge` | Busca na base de conhecimento (até 3 resultados) |
+| `get_available_slots` | Horários livres por especialidade ou profissional (máx. 10) |
+| `register_patient` | Cadastra ou atualiza paciente pelo telefone do escopo |
+| `create_appointment_request` | Cria agendamento `pending` (requer `patient_id` no escopo) |
+| `list_my_appointments` | Lista agendamentos futuros `pending`/`confirmed` do paciente |
+| `cancel_my_appointment` | Cancela com verificação de posse e antecedência mínima |
+| `transfer_to_human` | Muda status da conversa para `waiting_human` e publica evento |
+
+### Escopo seguro (ToolScope)
+
+Montado pelo backend, nunca vem dos argumentos do modelo:
+
+```
+clinic_id · clinic_timezone · conversation_id · contact_phone
+min_booking_notice_hours · booking_window_days · min_cancel_notice_hours
+patient_id  ← mutável: register_patient preenche este campo
+```
+
+### Resposta do ToolRegistry
+
+```json
+// sucesso
+{ "ok": true, "data": { ... } }
+
+// erro
+{ "ok": false, "error": { "code": "...", "message": "..." } }
+```
+
+### Arquivos criados
+
+| Arquivo | Descrição |
+|---------|-----------|
+| `app/services/ai/port.py` | `AgentContext`, `AgentReply`, `ToolCallRecord`, `AgentPort` (Protocol) |
+| `app/services/ai/tools/base.py` | `ToolScope`, `BaseTool`, `ToolRegistry` |
+| `app/services/ai/tools/clinic_tools.py` | 5 ferramentas de consulta à clínica |
+| `app/services/ai/tools/knowledge_tool.py` | `search_knowledge` |
+| `app/services/ai/tools/slot_tools.py` | `get_available_slots` com dias da semana em PT |
+| `app/services/ai/tools/patient_tools.py` | `register_patient` (atualiza escopo) |
+| `app/services/ai/tools/appointment_tools.py` | 4 ferramentas de agendamento (escopo seguro) |
+| `app/services/ai/tools/handoff_tool.py` | `transfer_to_human` |
+| `app/services/ai/tools/__init__.py` | `ALL_TOOLS` (12 instâncias singleton) |
+| `app/services/ai/fake_agent.py` | `FakeAgent` determinístico baseado em palavras-chave (sem LLM) |
+| `app/services/conversations/handoff.py` | `request_handoff()` — muda status + cria `HumanHandoff` + publica evento |
+| `docs/agent-contract.md` | Documentação completa do contrato para integradores de IA |
+
+### Testes criados
+
+| Arquivo | Cenários testados |
+|---------|-------------------|
+| `tests/unit/test_agent_tools.py` | 16 testes: get_clinic_info (sucesso/404), list_specialties, list_professionals, list_insurances, check_insurance (acento/não encontrado), search_knowledge, register_patient (criar/atualizar), registry (tool not found/invalid args), to_openai_function shape, cancel paciente errado → FORBIDDEN, create sem paciente → PATIENT_NOT_REGISTERED |
+| `tests/integration/test_agent_tools.py` | 14 testes: get_clinic_info, list_specialties, list_insurances, check_insurance (acento/não aceito), search_knowledge, register_patient (criar/idempotente), list_my_appointments (sem/com paciente), transfer_to_human (muda status), invalid args → ok=false |
+
+### Decisões tomadas
+
+| Decisão | Escolha |
+|---------|---------|
+| ToolRegistry nunca levanta exceção | Captura tudo e retorna `{ok: false, error: ...}` para o agente não crashar |
+| ToolScope mutável | `patient_id` começa `None` e é preenchido por `register_patient` no mesmo turno |
+| Ferramentas usam `scope` para dados de identidade | Nenhum dado sensível (clinic_id, phone) vem dos argumentos do LLM |
+| FakeAgent baseado em palavras-chave | Permite testes sem chave de API; determinístico e sem estado entre turnos |
+| `reschedule_my_appointment` usa dados originais como padrão | `professional_id` e `specialty_id` opcionais: se omitidos, mantém do agendamento original |
