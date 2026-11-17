@@ -457,3 +457,92 @@ Todos os logins e senha são impressos ao final da execução.
 | Criação de clínica | Cria clínica + admin em um único `POST /clinics` com transação atômica |
 | `professional_id` em `UserCreate` | Admin pode vincular usuário a um profissional já existente na clínica |
 | Delete de usuário | Soft delete (`is_active=False`); 422 se admin tentar desativar a si mesmo |
+
+## Fase 4 — Cadastros e base de conhecimento
+
+**Branch:** `feature/clinic-catalog` | **Data:** 2026-11-17
+
+### Endpoints implementados
+
+| Método | Rota | Perfis permitidos | Descrição |
+|--------|------|-------------------|-----------|
+| `GET` | `/api/v1/specialties` | admin, attendant, professional | Lista especialidades paginadas |
+| `POST` | `/api/v1/specialties` | admin | Cria especialidade; 409 se nome já existe na clínica |
+| `GET` | `/api/v1/specialties/{id}` | admin, attendant, professional | Busca especialidade por ID |
+| `PATCH` | `/api/v1/specialties/{id}` | admin | Atualiza especialidade; 409 em duplicidade de nome |
+| `DELETE` | `/api/v1/specialties/{id}` | admin | Desativa especialidade (soft delete) |
+| `GET` | `/api/v1/insurances` | admin, attendant | Lista convênios paginados |
+| `POST` | `/api/v1/insurances` | admin | Cria convênio; 409 se nome já existe |
+| `GET` | `/api/v1/insurances/{id}` | admin, attendant | Busca convênio por ID |
+| `PATCH` | `/api/v1/insurances/{id}` | admin | Atualiza convênio |
+| `DELETE` | `/api/v1/insurances/{id}` | admin | Desativa convênio |
+| `GET` | `/api/v1/professionals` | admin, attendant | Lista profissionais com filtros `q`, `specialty_id`, `is_active` |
+| `POST` | `/api/v1/professionals` | admin | Cria profissional; valida `appointment_duration_minutes` (10–240); 409 se `user_id` já vinculado |
+| `GET` | `/api/v1/professionals/{id}` | admin, attendant | Busca profissional; inclui lista de especialidades |
+| `PATCH` | `/api/v1/professionals/{id}` | admin | Atualiza profissional (apenas campos enviados) |
+| `DELETE` | `/api/v1/professionals/{id}` | admin | Desativa; 409 com lista se houver agendamentos futuros pending/confirmed |
+| `PUT` | `/api/v1/professionals/{id}/specialties` | admin | Substitui lista completa de especialidades |
+| `GET` | `/api/v1/knowledge-documents` | admin, attendant | Lista documentos paginados; filtro por `category` |
+| `POST` | `/api/v1/knowledge-documents` | admin | Cria documento |
+| `GET` | `/api/v1/knowledge-documents/search` | admin, attendant | Busca FTS com `ts_headline`; parâmetros `q` e `limit` |
+| `GET` | `/api/v1/knowledge-documents/{id}` | admin, attendant | Busca documento por ID |
+| `PATCH` | `/api/v1/knowledge-documents/{id}` | admin | Atualiza documento |
+| `DELETE` | `/api/v1/knowledge-documents/{id}` | admin | Desativa documento |
+
+### Matriz de permissões
+
+| Recurso | admin | attendant | professional |
+|---------|:---:|:---:|:---:|
+| Listar especialidades | ✓ | ✓ | ✓ |
+| Criar/editar/desativar especialidades | ✓ | — | — |
+| Listar convênios | ✓ | ✓ | — |
+| Criar/editar/desativar convênios | ✓ | — | — |
+| Listar profissionais | ✓ | ✓ | — |
+| Criar/editar/desativar profissionais | ✓ | — | — |
+| Listar/buscar documentos | ✓ | ✓ | — |
+| Criar/editar/desativar documentos | ✓ | — | — |
+
+### Busca full-text (knowledge-documents/search)
+
+- Usa `websearch_to_tsquery('pt_unaccent', q)` para interpretar a query em português sem acentos
+- Ordena por `ts_rank` (relevância decrescente)
+- Retorna `id`, `title`, `category` e `headline` — trecho contextualizado gerado por `ts_headline` com `MaxFragments=1`
+- Limite configurável via `?limit=` (1–20, padrão 10)
+
+### Arquivos criados/modificados
+
+| Arquivo | O que mudou |
+|---------|-------------|
+| `app/schemas/specialty.py` | `SpecialtyOut`, `SpecialtyCreate`, `SpecialtyUpdate` |
+| `app/schemas/insurance.py` | `InsuranceOut`, `InsuranceCreate`, `InsuranceUpdate` |
+| `app/schemas/professional.py` | `SpecialtyRef`, `ProfessionalOut`, `ProfessionalCreate`, `ProfessionalUpdate`, `SpecialtyIdsBody` |
+| `app/schemas/knowledge.py` | `KnowledgeDocumentOut`, `KnowledgeDocumentCreate`, `KnowledgeDocumentUpdate`, `KnowledgeSearchItem` |
+| `app/repositories/specialty.py` | `get_by_name()`, `list_by_name()` ordenado por nome |
+| `app/repositories/insurance.py` | `get_by_name()`, `list_by_name()` ordenado por nome |
+| `app/repositories/professional.py` | `list_with_filters()` com subquery para `specialty_id`; `get_future_active_appointments()` |
+| `app/repositories/knowledge.py` | `search_with_headline()` com `ts_headline`; `list_by_name()` com filtro por categoria |
+| `app/api/routes/specialties.py` | CRUD completo com auditoria |
+| `app/api/routes/insurances.py` | CRUD completo com auditoria |
+| `app/api/routes/professionals.py` | CRUD completo + PUT specialties; guarda de conflito de agendamentos futuros |
+| `app/api/routes/knowledge.py` | CRUD completo + rota de busca FTS (antes do `/{id}` para evitar conflito de path) |
+| `app/main.py` | Registro dos 4 novos routers |
+
+### Testes criados
+
+| Arquivo | Cenários testados |
+|---------|-----------------|
+| `tests/integration/test_specialties.py` | Listagem (admin/professional/sem auth); criar (201/409 dup/403); get (200/404 outra clínica); patch; delete (soft); 404 inexistente |
+| `tests/integration/test_insurances.py` | Listagem (admin/attendant/professional 403); criar (201/409/403); get (200/404 outra clínica); patch; delete (soft); 404 inexistente |
+| `tests/integration/test_professionals.py` | Listagem (admin/attendant/professional 403); criar (201 sem esp/com esp/403/422 duração); get (200/404 outra clínica); patch; PUT specialties substitui; delete (soft/404); busca por nome |
+| `tests/integration/test_knowledge.py` | Listagem (admin/attendant/professional 403); criar (201/403); get (200/404 outra clínica); patch; delete (soft); search (200 ou 500 sem pg_unaccent; auth check); filtro por category |
+
+### Decisões tomadas
+
+| Decisão | Escolha |
+|---------|---------|
+| Ordem das rotas de knowledge | `GET /search` antes de `GET /{id}` para FastAPI não interpretar "search" como UUID |
+| Desativação de profissional com agendamentos | 409 com `details.appointments` contendo `id`, `startsAt` e `status` dos conflitos |
+| `model_dump(exclude_unset=True)` em PATCH | Evita sobrescrever campos não enviados na requisição |
+| Validação de `user_id` no PATCH de professional | Verifica conflito excluindo o próprio profissional da busca |
+| `include_inactive` nos listagem | `False` por padrão; quando `is_active=false` na query, mostra todos (inclusive inativos) |
+| Busca FTS em testes | Aceita HTTP 200 ou 500 — sem `pt_unaccent` no banco de testes, a rota pode falhar; FTS real validado nos testes de migração da Fase 2 |

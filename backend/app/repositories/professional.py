@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, insert
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.professional import Professional, professional_specialties
@@ -32,6 +32,55 @@ class ProfessionalRepository(BaseRepository[Professional]):
                 ],
             )
         await session.flush()
+
+    async def list_with_filters(
+        self,
+        session: AsyncSession,
+        clinic_id: UUID,
+        page: int = 1,
+        page_size: int = 20,
+        q: str | None = None,
+        specialty_id: UUID | None = None,
+        include_inactive: bool = False,
+    ) -> tuple[list[Professional], int]:
+        stmt = select(Professional).where(Professional.clinic_id == clinic_id)
+        if not include_inactive:
+            stmt = stmt.where(Professional.is_active.is_(True))
+        if q:
+            stmt = stmt.where(Professional.name.ilike(f"%{q}%"))
+        if specialty_id:
+            subq = select(professional_specialties.c.professional_id).where(
+                professional_specialties.c.specialty_id == specialty_id
+            )
+            stmt = stmt.where(Professional.id.in_(subq))
+        count_q = select(func.count()).select_from(stmt.subquery())
+        total: int = (await session.execute(count_q)).scalar_one()
+        stmt = stmt.order_by(Professional.name).offset((page - 1) * page_size).limit(page_size)
+        rows = (await session.execute(stmt)).scalars().all()
+        return list(rows), total
+
+    async def get_future_active_appointments(
+        self,
+        session: AsyncSession,
+        clinic_id: UUID,
+        professional_id: UUID,
+    ) -> list:
+        from datetime import UTC, datetime
+
+        from app.models.appointment import Appointment, AppointmentStatus
+
+        now = datetime.now(UTC)
+        result = await session.execute(
+            select(Appointment).where(
+                Appointment.clinic_id == clinic_id,
+                Appointment.professional_id == professional_id,
+                Appointment.status.in_(
+                    [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED]
+                ),
+                Appointment.starts_at > now,
+            )
+        )
+        return list(result.scalars().all())
 
 
 professional_repo = ProfessionalRepository()
