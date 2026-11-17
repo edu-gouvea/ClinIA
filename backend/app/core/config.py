@@ -1,9 +1,9 @@
 """Configuração da aplicação via variáveis de ambiente (Pydantic Settings)."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,6 +42,13 @@ class Settings(BaseSettings):
 
     # Seed
     seed_password: str = "clinia123"
+
+    @model_validator(mode="after")
+    def _validate_jwt_secret(self) -> Self:
+        if self.app_env != "test" and len(self.jwt_secret) < 32:
+            msg = "JWT_SECRET deve ter no mínimo 32 caracteres em ambientes não-test."
+            raise ValueError(msg)
+        return self
 
     @field_validator("cors_origins", mode="before")
     @classmethod

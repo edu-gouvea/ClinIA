@@ -70,6 +70,14 @@ class ForbiddenError(AppError):
         super().__init__(message, **kw)
 
 
+class UnauthorizedError(AppError):
+    status_code = 401
+    code = "UNAUTHORIZED"
+
+    def __init__(self, message: str = "Autenticação necessária.", **kw: Any) -> None:
+        super().__init__(message, **kw)
+
+
 class BusinessRuleError(AppError):
     status_code = 422
     code = "BUSINESS_RULE_VIOLATION"
