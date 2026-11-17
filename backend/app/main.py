@@ -44,11 +44,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(app)
 
     # Routers
-    from app.api.routes import auth, clinics, users
+    from app.api.routes import (
+        auth,
+        clinics,
+        insurances,
+        knowledge,
+        professionals,
+        specialties,
+        users,
+    )
 
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(clinics.router, prefix="/api/v1")
     app.include_router(users.router, prefix="/api/v1")
+    app.include_router(specialties.router, prefix="/api/v1")
+    app.include_router(insurances.router, prefix="/api/v1")
+    app.include_router(professionals.router, prefix="/api/v1")
+    app.include_router(knowledge.router, prefix="/api/v1")
 
     # Rotas utilitárias
     @app.get("/api/v1/health", tags=["infra"])
