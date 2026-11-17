@@ -1,8 +1,9 @@
 """Repositórios para AvailabilityRule e AvailabilityBlock."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.availability import AvailabilityBlock, AvailabilityRule
@@ -69,6 +70,52 @@ class AvailabilityBlockRepository(BaseRepository[AvailabilityBlock]):
             )
             .order_by(AvailabilityBlock.starts_at)
         )
+        return list(result.scalars().all())
+
+
+    async def list_for_clinic_period(
+        self,
+        session: AsyncSession,
+        clinic_id: UUID,
+        professional_id: UUID | None = None,
+        date_from_dt: datetime | None = None,
+        date_to_dt: datetime | None = None,
+    ) -> list[AvailabilityBlock]:
+        stmt = select(AvailabilityBlock).where(AvailabilityBlock.clinic_id == clinic_id)
+        if professional_id is not None:
+            stmt = stmt.where(
+                or_(
+                    AvailabilityBlock.professional_id == professional_id,
+                    AvailabilityBlock.professional_id.is_(None),
+                )
+            )
+        if date_from_dt is not None:
+            stmt = stmt.where(AvailabilityBlock.ends_at > date_from_dt)
+        if date_to_dt is not None:
+            stmt = stmt.where(AvailabilityBlock.starts_at < date_to_dt)
+        stmt = stmt.order_by(AvailabilityBlock.starts_at)
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def find_overlapping_appointments(
+        self,
+        session: AsyncSession,
+        clinic_id: UUID,
+        professional_id: UUID | None,
+        starts_at: datetime,
+        ends_at: datetime,
+    ) -> list:
+        from app.models.appointment import Appointment, AppointmentStatus
+
+        stmt = select(Appointment).where(
+            Appointment.clinic_id == clinic_id,
+            Appointment.status.in_([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED]),
+            Appointment.starts_at < ends_at,
+            Appointment.ends_at > starts_at,
+        )
+        if professional_id is not None:
+            stmt = stmt.where(Appointment.professional_id == professional_id)
+        result = await session.execute(stmt)
         return list(result.scalars().all())
 
 
