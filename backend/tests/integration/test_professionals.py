@@ -201,6 +201,69 @@ async def test_delete_professional_not_found(client, admin_user, test_settings):
     assert resp.status_code == 404
 
 
+async def test_delete_professional_with_future_appointments_409(
+    client, db_session, admin_user, test_settings
+):
+    """DELETE deve retornar 409 se profissional tem agendamentos futuros pending/confirmed."""
+    from datetime import UTC, datetime, timedelta
+    from uuid import UUID
+
+    from app.models.appointment import (
+        Appointment,
+        AppointmentSource,
+        AppointmentStatus,
+        PaymentType,
+    )
+    from app.models.patient import Patient
+    from app.models.specialty import Specialty
+
+    create = await client.post(
+        "/api/v1/professionals",
+        headers=auth_headers(admin_user, test_settings),
+        json={"name": f"Dr. FutureAppt-{uuid4().hex[:6]}", "appointmentDurationMinutes": 30},
+    )
+    assert create.status_code == 201
+    pid = UUID(create.json()["id"])
+
+    # Cria patient e specialty diretamente no db_session
+    patient = Patient(
+        clinic_id=admin_user.clinic_id,
+        name="Paciente Teste Futuro",
+        phone=f"+55819{uuid4().int % 100000000:08d}",
+    )
+    specialty = Specialty(
+        clinic_id=admin_user.clinic_id,
+        name=f"Esp-{uuid4().hex[:6]}",
+    )
+    db_session.add_all([patient, specialty])
+    await db_session.flush()
+
+    future = datetime.now(UTC) + timedelta(days=2)
+    appt = Appointment(
+        clinic_id=admin_user.clinic_id,
+        patient_id=patient.id,
+        professional_id=pid,
+        specialty_id=specialty.id,
+        specialty_name=specialty.name,
+        starts_at=future,
+        ends_at=future + timedelta(minutes=30),
+        status=AppointmentStatus.CONFIRMED,
+        payment_type=PaymentType.PRIVATE,
+        source=AppointmentSource.DASHBOARD,
+    )
+    db_session.add(appt)
+    await db_session.flush()
+
+    resp = await client.delete(
+        f"/api/v1/professionals/{pid}",
+        headers=auth_headers(admin_user, test_settings),
+    )
+    assert resp.status_code == 409
+    data = resp.json()
+    assert data["error"]["code"] == "CONFLICT"
+    assert len(data["error"]["details"]["appointments"]) >= 1
+
+
 async def test_list_professionals_name_filter(client, admin_user, test_settings):
     unique = uuid4().hex[:8]
     await client.post(
