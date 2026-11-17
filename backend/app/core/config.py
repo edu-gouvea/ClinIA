@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     simulator_enabled: bool = True
     agent_provider: Literal["fake", "openai", "anthropic"] = "fake"
 
+    # Seed
+    seed_password: str = "clinia123"
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _parse_cors(cls, v: object) -> list[str]:
