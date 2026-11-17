@@ -43,7 +43,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Handlers de erro globais
     register_error_handlers(app)
 
-    # Rotas
+    # Routers
+    from app.api.routes import auth, clinics, users
+
+    app.include_router(auth.router, prefix="/api/v1")
+    app.include_router(clinics.router, prefix="/api/v1")
+    app.include_router(users.router, prefix="/api/v1")
+
+    # Rotas utilitárias
     @app.get("/api/v1/health", tags=["infra"])
     async def health() -> dict:
         factory = get_session_factory()
