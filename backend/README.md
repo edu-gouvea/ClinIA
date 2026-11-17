@@ -619,12 +619,102 @@ Função pura `compute_slots(...)` sem banco:
 | `app/api/routes/availability.py` | Todas as rotas de regras, bloqueios e slots |
 | `app/main.py` | Registro do router de availability |
 
+---
+
+## Fase 6 — Pacientes e agendamentos
+
+### Endpoints
+
+| Método | Rota | Perfis |
+|--------|------|--------|
+| GET | `/patients` | admin, attendant |
+| POST | `/patients` | admin, attendant |
+| GET | `/patients/{id}` | admin, attendant |
+| PATCH | `/patients/{id}` | admin, attendant |
+| GET | `/patients/{id}/appointments` | admin, attendant |
+| GET | `/appointments` | admin, attendant, professional |
+| POST | `/appointments` | admin, attendant |
+| GET | `/appointments/{id}` | admin, attendant |
+| POST | `/appointments/{id}/confirm` | admin, attendant |
+| POST | `/appointments/{id}/reject` | admin, attendant |
+| POST | `/appointments/{id}/cancel` | admin, attendant |
+| POST | `/appointments/{id}/complete` | admin, attendant, professional |
+| POST | `/appointments/{id}/no-show` | admin, attendant |
+| POST | `/appointments/{id}/reschedule` | admin, attendant |
+
+### Diagrama de status
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending : create
+    pending --> confirmed : confirm
+    pending --> rejected : reject
+    pending --> cancelled : cancel
+    confirmed --> cancelled : cancel
+    confirmed --> completed : complete (após starts_at)
+    confirmed --> no_show : no-show (após starts_at)
+```
+
+### Regras de criação
+
+- Profissional deve ser ativo e pertencer à clínica
+- Especialidade deve ser ativa, pertencer à clínica **e** estar vinculada ao profissional
+- Paciente deve pertencer à clínica
+- `insurance_id` obrigatório quando `payment_type=insurance`; convênio deve ser ativo
+- `is_slot_available()` valida a disponibilidade do horário via motor de slots
+- `ends_at = starts_at + professional.appointment_duration_minutes`
+- Todo agendamento nasce com `status=pending`
+- Se a EXCLUDE constraint do banco rejeitar a inserção (corrida), retorna `409 SLOT_UNAVAILABLE`
+
+### Regras de remarcação
+
+- Apenas agendamentos `pending` ou `confirmed` podem ser remarcados
+- Só é permitida uma remarcação `pending` por agendamento (`409 RESCHEDULE_ALREADY_PENDING` se já existe)
+- Ao **confirmar** o novo agendamento, o original é automaticamente cancelado com `cancellation_reason="remarcado"`
+- Ao **rejeitar** o novo agendamento, o original permanece inalterado
+
+### Regras de cancelamento
+
+- `/cancel` via HTTP: apenas admin/attendant, sem restrição de antecedência
+- `cancel_appointment(is_patient=True)`: valida `min_cancel_notice_hours` antes de `starts_at` (usado pelo agente na Fase 9)
+
+### Eventos de domínio publicados
+
+| Evento | Quando |
+|--------|--------|
+| `appointment.created` | Após criação |
+| `appointment.confirmed` | Após confirmação |
+| `appointment.rejected` | Após rejeição |
+| `appointment.cancelled` | Após cancelamento (incluindo auto-cancelamento por remarcação) |
+| `appointment.rescheduled` | Após criar remarcação |
+
+### Auditoria
+
+Cada ação registra entrada em `audit_logs`: `appointment.created`, `appointment.confirmed`, `appointment.rejected`, `appointment.cancelled`, `appointment.completed`, `appointment.no_show`.
+
+### Arquivos criados/modificados
+
+| Arquivo | Descrição |
+|---------|-----------|
+| `app/schemas/patient.py` | `PatientCreate`, `PatientUpdate`, `PatientOut` com validação E.164 e birth_date |
+| `app/schemas/appointment.py` | `AppointmentCreate`, `AppointmentOut`, `RescheduledFromRef`, `ActionReason`, `ActionNotes` |
+| `app/repositories/patient.py` | Estendido com `search()` por nome/telefone |
+| `app/repositories/appointment.py` | Estendido com `list_with_filters()` |
+| `app/services/scheduling/appointment_states.py` | Máquina de estados com tabela explícita de transições |
+| `app/services/scheduling/appointment_service.py` | Funções de negócio: criação, confirmação, rejeição, cancelamento, conclusão, no-show, remarcação |
+| `app/api/routes/patients.py` | CRUD de pacientes + listagem de agendamentos do paciente |
+| `app/api/routes/appointments.py` | CRUD de agendamentos + todas as ações de transição |
+| `app/main.py` | Registro dos routers de patients e appointments |
+
 ### Testes criados
 
 | Arquivo | Cenários testados |
 |---------|------------------|
 | `tests/unit/test_slots_engine.py` | 16 casos: janela básica, duração não divide, slot no limite, bloco total, bloco parcial, all-day, feriado clínica, agendamento pending, cancelado, passado, antecedência mínima, além da janela, sem regras, fuso horário, múltiplos dias, bloco no meio |
 | `tests/integration/test_availability.py` | GET rules (admin/attendant/próprio professional/outro 403), PUT rules (admin/attendant 403, start=end 422, overlap 422), GET blocks (admin), POST blocks (intervalo/all_day/clínica-admin/clínica-attendant 403), DELETE block (204/404), GET slots (sem params 422, com professional_id, período longo 422) |
+| `tests/unit/test_appointment_states.py` | 14 testes: todas as transições válidas (6) e inválidas (8); mensagem de erro |
+| `tests/integration/test_patients.py` | Criar (201/409 dup/422 fone inválido/422 data futura); GET; PATCH; 404 outra clínica; busca por nome; attendant cria |
+| `tests/integration/test_appointments.py` | Criar (201/422 slot indisponível/201 attendant/403 professional); confirm/reject/cancel/complete/no-show; complete antes do horário (422); transição inválida (409); remarcação (criar/409 duplicada/confirmar cancela original/rejeitar mantém original); professional vê só os seus; 404 outra clínica; concorrência (xfail sem EXCLUDE constraint) |
 
 ### Decisões tomadas
 
@@ -637,3 +727,9 @@ Função pura `compute_slots(...)` sem banco:
 | `409 CONFLICT` em bloqueio sobre agendamento | Retorna lista de agendamentos conflitantes em `details.appointments` |
 | Resposta de slots | Agrupados em `SlotsResponse.slots` com `date` e horários com offset ISO 8601 (`"09:00-03:00"`) |
 | Período máximo de slots | 31 dias; acima retorna `422 BUSINESS_RULE_VIOLATION` |
+| Validação de telefone | `phonenumbers` com região padrão BR, formata para E.164 no schema Pydantic |
+| Enriquecimento de `patient_name` / `professional_name` | Carregamento em batch (`id.in_(ids)`) após a query principal para evitar N+1 |
+| IntegrityError na criação | `try/except IntegrityError` com `rollback()` → `409 SLOT_UNAVAILABLE` para corridas de horário |
+| `rescheduled_from` lazy | Carregado com `session.refresh(appt, ["rescheduled_from"])` apenas no GET /{id} e /reschedule |
+| `is_patient=False` no `/cancel` HTTP | O parâmetro `is_patient` é interno ao service; a rota HTTP não valida antecedência (admin/attendant têm permissão livre) |
+| Professional no GET /appointments | Filtra automaticamente por `linked_professional.id` e ignora o `professional_id` da query |
