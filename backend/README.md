@@ -367,3 +367,93 @@ Todos os logins e senha são impressos ao final da execução.
 | `AuditLog` sem `updated_at` | Log é imutável; usa `CreatedAtMixin` apenas |
 | `Generic` Python 3.12 | `BaseRepository[ModelT: Base]` usa PEP 695 (sem `TypeVar` + `Generic`) |
 | `ClinicMixin.clinic_id` como `declared_attr` | Permite que subclasses tenham `clinic_id` declarado dinamicamente sem conflito de herança múltipla |
+
+## Fase 3 — Autenticação e perfis
+
+**Branch:** `feature/auth` | **Data:** 2026-11-17
+
+### Endpoints implementados
+
+| Método | Rota | Perfis permitidos | Descrição |
+|--------|------|-------------------|-----------|
+| `POST` | `/api/v1/auth/login` | — | Login com email/senha; retorna access + refresh token |
+| `POST` | `/api/v1/auth/refresh` | — | Renova access token usando refresh token |
+| `GET` | `/api/v1/auth/me` | qualquer autenticado | Dados do usuário corrente |
+| `GET` | `/api/v1/clinics` | `superadmin` | Lista todas as clínicas |
+| `POST` | `/api/v1/clinics` | `superadmin` | Cria clínica + usuário admin inicial |
+| `GET` | `/api/v1/clinics/me` | `admin`, `attendant`, `professional` | Dados da própria clínica |
+| `PATCH` | `/api/v1/clinics/me` | `admin` | Atualiza dados da própria clínica |
+| `GET` | `/api/v1/users` | `admin` | Lista usuários da clínica com filtros |
+| `POST` | `/api/v1/users` | `admin` | Cria usuário na clínica |
+| `GET` | `/api/v1/users/{id}` | `admin` ou próprio usuário | Busca usuário por ID |
+| `PATCH` | `/api/v1/users/{id}` | `admin` ou próprio usuário | Atualiza usuário |
+| `DELETE` | `/api/v1/users/{id}` | `admin` | Desativa usuário (soft delete); não permite auto-desativação |
+
+### Matriz de permissões
+
+| Recurso | `superadmin` | `admin` | `attendant` | `professional` |
+|---------|:---:|:---:|:---:|:---:|
+| Listar/criar clínicas | ✓ | — | — | — |
+| Ver/editar própria clínica | — | ✓ | ver | ver |
+| CRUD de usuários | — | ✓ | — | — |
+| Ver próprio perfil | ✓ | ✓ | ✓ | ✓ |
+
+> `superadmin` usa header `X-Clinic-Id` para operações em contexto de clínica.
+> Recurso de outra clínica retorna 404 (nunca 403) para evitar vazamento de informação.
+
+### Variáveis de ambiente adicionadas
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `JWT_SECRET` | — | Chave secreta HS256; mínimo 32 caracteres fora do ambiente `test` |
+| `JWT_ACCESS_MINUTES` | `30` | Validade do access token em minutos |
+| `JWT_REFRESH_DAYS` | `7` | Validade do refresh token em dias |
+
+### Serviço de auditoria
+
+`app/services/audit.py` — função `record()`:
+
+- Registra login, criação/atualização/desativação de usuários, criação/atualização de clínicas.
+- Nunca grava senha ou token.
+- Ignora silenciosamente quando `clinic_id=None` (superadmin sem contexto de clínica).
+
+### Arquivos criados/modificados
+
+| Arquivo | O que mudou |
+|---------|-------------|
+| `app/core/security.py` | Implementado: `hash_password`, `verify_password`, `create_access_token`, `create_refresh_token`, `decode_token` |
+| `app/core/config.py` | `model_validator` valida `JWT_SECRET` ≥ 32 chars fora do ambiente `test` |
+| `app/core/errors.py` | Adicionado `UnauthorizedError` (HTTP 401) |
+| `app/schemas/base.py` | `APISchema` base com `alias_generator=to_camel` e `from_attributes=True` |
+| `app/schemas/auth.py` | `LoginRequest`, `RefreshRequest`, `TokenResponse`, `TokenUser`, `MeResponse` |
+| `app/schemas/clinic.py` | `ClinicOut`, `ClinicCreate`, `ClinicCreateWithAdmin`, `ClinicUpdate`, `ClinicSettingsSchema` |
+| `app/schemas/user.py` | `UserOut`, `UserListItem`, `UserCreate`, `UserUpdate` |
+| `app/api/deps.py` | `get_current_user`, `require_roles(*roles)`, `get_clinic_scope` |
+| `app/api/routes/auth.py` | Rotas de autenticação |
+| `app/api/routes/clinics.py` | Rotas de clínicas |
+| `app/api/routes/users.py` | CRUD de usuários |
+| `app/repositories/clinic.py` | Override de `get()` sem filtro `clinic_id`; `list_all()`, `get_by_slug()` |
+| `app/repositories/user.py` | `list_for_clinic()` com filtros de busca, role e is_active |
+| `app/services/auth.py` | `login()` e `refresh()` |
+| `app/services/audit/__init__.py` | `record()` assíncrono |
+| `app/main.py` | Registro dos três routers |
+
+### Testes criados
+
+| Arquivo | Testes |
+|---------|--------|
+| `tests/unit/test_security.py` | hash/verify senha; claims do access token; token expirado; token inválido; JWT_SECRET curto fora de test; JWT_SECRET curto OK em test |
+| `tests/integration/test_auth.py` | Login sucesso/senha errada/email inexistente/usuário inativo; refresh; refresh com access token falha; /me autenticado/sem token/token expirado/inativo; auditoria no login; sem auditoria para superadmin |
+| `tests/integration/test_clinics.py` | Listar clínicas (autenticado/sem token/sem permissão); criar clínica (slug duplicado); GET/PATCH /clinics/me para todos os perfis |
+| `tests/integration/test_users.py` | Listar (admin vs atendente); criar (role superadmin bloqueado, email duplicado); buscar (cross-clinic 404, próprio usuário); atualizar; deletar (auto-delete 422); auditoria na criação |
+
+### Decisões tomadas
+
+| Decisão | Escolha |
+|---------|---------|
+| JWT algorithm | HS256 com `PyJWT`; claims: `sub`, `clinic_id`, `role`, `type`, `iat`, `exp` |
+| `require_roles` como dependência FastAPI | Retorna `Depends(_dep)` com `# type: ignore[return-value]`; funciona como default param em rotas |
+| Superadmin sem `clinic_id` | `audit.record()` retorna cedo quando `clinic_id=None`; `audit_logs.clinic_id` é NOT NULL |
+| Criação de clínica | Cria clínica + admin em um único `POST /clinics` com transação atômica |
+| `professional_id` em `UserCreate` | Admin pode vincular usuário a um profissional já existente na clínica |
+| Delete de usuário | Soft delete (`is_active=False`); 422 se admin tentar desativar a si mesmo |
