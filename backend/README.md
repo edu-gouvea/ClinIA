@@ -546,3 +546,116 @@ Todos os logins e senha são impressos ao final da execução.
 | Validação de `user_id` no PATCH de professional | Verifica conflito excluindo o próprio profissional da busca |
 | `include_inactive` nos listagem | `False` por padrão; quando `is_active=false` na query, mostra todos (inclusive inativos) |
 | Busca FTS em testes | Aceita HTTP 200 ou 500 — sem `pt_unaccent` no banco de testes, a rota pode falhar; FTS real validado nos testes de migração da Fase 2 |
+
+---
+
+## Fase 8 — Canal, simulador e tempo real
+
+**Branch:** `feature/channels` | **Data:** 2026-11-17
+
+> Esta branch incorpora os serviços das Fases 5–7 (schemas de paciente/agendamento, motor de slots, máquina de estados de agendamentos, serviço de handoff, port do agente e ferramentas de IA) e adiciona o canal, o simulador e o hub de WebSocket.
+
+### Arquitetura geral
+
+```
+InboundMessage
+     │
+     ▼
+handle_inbound()          ← pipeline principal (pipeline.py)
+  ├── deduplicação por external_id
+  ├── resolve clínica por slug (simulator) ou whatsapp_phone_number_id
+  ├── busca / cria Conversation
+  ├── salva Message inbound
+  ├── publica eventos no RealtimeHub (clinic:<id>, simulator:<id>:<phone>)
+  ├── aviso LGPD no primeiro contato
+  ├── guarda de WAITING_HUMAN / HUMAN (sem agente)
+  └── _run_agent() → FakeAgent → ToolRegistry → ferramentas
+           └── _send_outbound() → ChannelAdapter.send()
+```
+
+### Componentes implementados
+
+#### Schemas (Fases 5–7 incluídos)
+
+| Arquivo | Schemas |
+|---------|---------|
+| `app/schemas/patient.py` | `PatientCreate` (normalização E.164 via `phonenumbers`), `PatientUpdate`, `PatientOut` |
+| `app/schemas/appointment.py` | `AppointmentCreate`, `AppointmentOut`, `ActionReason`, `RescheduleRequest`, `RescheduledFromRef` |
+
+#### Serviços de agendamento
+
+| Arquivo | Responsabilidade |
+|---------|-----------------|
+| `app/services/scheduling/slots.py` | `compute_slots()` — engine pura de slots; recebe regras semanais, blocos e agendamentos existentes |
+| `app/services/scheduling/appointment_states.py` | `TRANSITIONS`, `apply_transition()`, `InvalidTransitionError` |
+| `app/services/scheduling/service.py` | `get_slots_for_professional()`, `is_slot_available()` |
+| `app/services/scheduling/appointment_service.py` | `create_appointment`, `confirm_appointment`, `reject_appointment`, `cancel_appointment`, `complete_appointment`, `no_show_appointment`, `reschedule_appointment` |
+
+#### Serviço de handoff
+
+`app/services/conversations/handoff.py` — `request_handoff()`: muda conversa para `WAITING_HUMAN`, cria `HumanHandoff`, publica evento `handoff.requested`.
+
+#### Port do agente e ferramentas de IA
+
+| Arquivo | Conteúdo |
+|---------|----------|
+| `app/services/ai/port.py` | `MessageContext`, `AgentContext`, `ToolCallRecord`, `AgentReply` dataclasses; `AgentPort` Protocol |
+| `app/services/ai/tools/base.py` | `ToolScope`, `BaseTool` ABC, `ToolRegistry` |
+| `app/services/ai/tools/clinic_tools.py` | `GetClinicInfoTool`, `ListSpecialtiesTool`, `ListProfessionalsTool`, `ListInsurancesTool`, `CheckInsuranceTool` |
+| `app/services/ai/tools/knowledge_tool.py` | `SearchKnowledgeTool` |
+| `app/services/ai/tools/slot_tools.py` | `GetAvailableSlotsTool` |
+| `app/services/ai/tools/patient_tools.py` | `RegisterPatientTool` |
+| `app/services/ai/tools/appointment_tools.py` | `ListMyAppointmentsTool`, `CreateAppointmentRequestTool`, `CancelMyAppointmentTool`, `RescheduleMyAppointmentTool` |
+| `app/services/ai/tools/handoff_tool.py` | `TransferToHumanTool` |
+| `app/services/ai/tools/__init__.py` | `ALL_TOOLS` — lista com 13 ferramentas |
+| `app/services/ai/fake_agent.py` | `FakeAgent` baseado em palavras-chave (transferência, agenda, convênio, conhecimento) |
+
+#### Canal e hub de tempo real
+
+| Arquivo | Conteúdo |
+|---------|----------|
+| `app/services/channels/base.py` | `InboundMessage` dataclass, `ChannelAdapter` Protocol, registry `get_channel()` |
+| `app/services/channels/simulator.py` | `SimulatorChannel` — publica resposta no tópico `simulator:{clinic_id}:{phone}` |
+| `app/services/realtime/hub.py` | `RealtimeHub` — pub/sub in-memory por tópico; assina eventos de domínio e repassa ao tópico `clinic:<id>` |
+
+#### Pipeline
+
+`app/services/conversations/pipeline.py` — `handle_inbound()` em 7 passos: deduplicação → resolução de clínica → conversa → mensagem → privacidade → guarda human → agente. Usa `session.flush()` (não `commit()`) para isolamento em testes.
+
+#### Rotas e WebSocket
+
+| Arquivo | Endpoints |
+|---------|-----------|
+| `app/api/routes/conversations.py` | `GET /conversations`, `GET /conversations/{id}`, `GET /conversations/{id}/messages` |
+| `app/api/routes/simulator.py` | `POST /simulator/{slug}/messages` (202), `GET /simulator/{slug}/history`, `POST /simulator/{slug}/reset` (204) |
+| `app/api/routes/ws.py` | `WS /ws/events` (CRM — requer JWT, fecha com 4401 se inválido), `WS /ws/simulator/{slug}` (simulador); ping a cada 25 s |
+
+#### Lifespan (`app/main.py`)
+
+Inicializa no startup: `RealtimeHub`, `FakeAgent`, `SimulatorChannel`, `app.state.settings`, `app.state.background_tasks`. Cancela tarefas pendentes no shutdown.
+
+### Variáveis de ambiente adicionadas
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `SIMULATOR_ENABLED` | `false` | Liga o simulador de conversa no painel CRM |
+| `AGENT_PROVIDER` | `fake` | Provedor do agente de IA (`fake` = baseado em palavras-chave) |
+
+### Testes criados
+
+| Arquivo | Cenários testados |
+|---------|-----------------|
+| `tests/unit/test_pipeline.py` | Duplicata ignorada; clínica não encontrada aborta; nova conversa cria + notifica hub; WAITING_HUMAN pula agente; HUMAN pula agente; erro do agente envia fallback + handoff; aviso LGPD enviado no primeiro contato |
+| `tests/integration/test_conversations.py` | Listagem sem auth (401); listagem retorna clínica correta; filtro por status; GET por ID encontrado; GET por ID não encontrado (404); mensagens paginadas; isolamento cross-clinic (404) |
+
+### Decisões tomadas
+
+| Decisão | Escolha |
+|---------|---------|
+| Hub in-memory | Single-worker; substituível por Redis Pub/Sub em produção multi-worker |
+| `session.flush()` em vez de `commit()` | Permite rollback automático nos testes de integração |
+| Lock por conversa (`asyncio.Lock`) | Serializa chamadas ao agente para evitar respostas duplicadas em mensagens rápidas |
+| `4401` no WebSocket | Close code customizado para JWT inválido/ausente; CRM detecta e redireciona para login |
+| Ping a cada 25 s | Mantém conexão WebSocket ativa através de proxies com timeout de 30 s |
+| `FakeAgent` como padrão | Permite testes sem API de IA; porta `AgentPort` aceita qualquer implementação |
+| Importações em TYPE_CHECKING | `InboundMessage`, `RealtimeHub`, `UUID` e outros tipos de anotação só são importados em tempo de verificação de tipos, reduzindo dependências em tempo de execução |
