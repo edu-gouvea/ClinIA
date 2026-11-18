@@ -27,9 +27,16 @@ async def _lifespan(app: FastAPI):
 
     app.state.hub = RealtimeHub()
     app.state.hub.subscribe_domain_events()
+    app.state.hub.subscribe_conversation_events()
     app.state.agent = FakeAgent()
     app.state.simulator_channel = SimulatorChannel(app.state.hub)
     app.state.background_tasks: set = set()
+
+    from app.services.channels.base import get_channel, register_channel
+    register_channel(app.state.simulator_channel)
+
+    from app.services.conversations.notifications import register_appointment_subscribers
+    register_appointment_subscribers(get_session_factory(), app.state.hub, get_channel)
 
     yield
 

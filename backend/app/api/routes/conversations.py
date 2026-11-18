@@ -1,14 +1,16 @@
 """Rotas de conversas para o CRM."""
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db, require_roles
 from app.core.errors import NotFoundError
-from app.models.conversation import Conversation
+from app.models.conversation import Conversation, HumanHandoff
 from app.models.user import User, UserRole
 from app.repositories.conversation import conversation_repo
 from app.repositories.message import message_repo
@@ -146,6 +148,186 @@ async def list_messages(
             })
             for m in rows
         ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+# ── Ações do atendente ────────────────────────────────────────────────────────
+
+
+class AssignBody(APISchema):
+    user_id: uuid.UUID | None = None
+
+
+class SendMessageBody(APISchema):
+    content: str = Field(..., min_length=1, max_length=4096)
+
+
+class HandoffOut(APISchema):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    reason: str | None
+    requested_by: str
+    requested_at: str
+    accepted_by_user_id: uuid.UUID | None
+    accepted_at: str | None
+    wait_seconds: int | None
+
+
+class PaginatedHandoffs(APISchema):
+    items: list[HandoffOut]
+    total: int
+    page: int
+    page_size: int
+
+
+@router.post("/conversations/{conversation_id}/assign", status_code=204)
+async def assign_conversation(
+    conversation_id: uuid.UUID,
+    body: AssignBody,
+    request: Request,
+    user: User = require_roles(*_STAFF),
+    session: AsyncSession = Depends(get_db),
+) -> None:
+    from app.services.conversations.service import assign_conversation as svc_assign
+
+    assign_to = body.user_id or user.id
+    await svc_assign(
+        session,
+        conversation_id=conversation_id,
+        clinic_id=user.clinic_id,
+        assign_to_user_id=assign_to,
+        actor_user_id=user.id,
+        actor_role=user.role,
+        hub=request.app.state.hub,
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    status_code=201,
+    response_model=MessageOut,
+)
+async def send_attendant_message(
+    conversation_id: uuid.UUID,
+    body: SendMessageBody,
+    request: Request,
+    user: User = require_roles(*_STAFF),
+    session: AsyncSession = Depends(get_db),
+) -> MessageOut:
+    from app.services.channels.base import get_channel
+    from app.services.conversations.service import send_attendant_message as svc_send
+
+    conv = await conversation_repo.get(session, conversation_id, user.clinic_id)
+    if conv is None:
+        raise NotFoundError()
+
+    channel = get_channel(conv.channel) or request.app.state.simulator_channel
+
+    msg = await svc_send(
+        session,
+        conversation_id=conversation_id,
+        clinic_id=user.clinic_id,
+        actor_user_id=user.id,
+        actor_role=user.role,
+        text=body.content,
+        hub=request.app.state.hub,
+        channel_adapter=channel,
+    )
+    return MessageOut.model_validate({
+        "id": msg.id,
+        "direction": msg.direction,
+        "sender_type": msg.sender_type,
+        "content": msg.content,
+        "created_at": msg.created_at.isoformat() if msg.created_at else None,
+    })
+
+
+@router.post("/conversations/{conversation_id}/release", status_code=204)
+async def release_conversation(
+    conversation_id: uuid.UUID,
+    request: Request,
+    user: User = require_roles(*_STAFF),
+    session: AsyncSession = Depends(get_db),
+) -> None:
+    from app.services.channels.base import get_channel
+    from app.services.conversations.service import release_conversation as svc_release
+
+    conv = await conversation_repo.get(session, conversation_id, user.clinic_id)
+    if conv is None:
+        raise NotFoundError()
+
+    channel = get_channel(conv.channel) or request.app.state.simulator_channel
+    await svc_release(
+        session,
+        conversation_id=conversation_id,
+        clinic_id=user.clinic_id,
+        actor_user_id=user.id,
+        hub=request.app.state.hub,
+        channel_adapter=channel,
+    )
+
+
+@router.post("/conversations/{conversation_id}/close", status_code=204)
+async def close_conversation(
+    conversation_id: uuid.UUID,
+    request: Request,
+    user: User = require_roles(*_STAFF),
+    session: AsyncSession = Depends(get_db),
+) -> None:
+    from app.services.conversations.service import close_conversation as svc_close
+
+    await svc_close(
+        session,
+        conversation_id=conversation_id,
+        clinic_id=user.clinic_id,
+        actor_user_id=user.id,
+        hub=request.app.state.hub,
+    )
+
+
+@router.get("/handoffs", response_model=PaginatedHandoffs)
+async def list_handoffs(
+    status: str | None = Query(None, description="open|resolved"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: User = require_roles(*_STAFF),
+    session: AsyncSession = Depends(get_db),
+) -> PaginatedHandoffs:
+    stmt = select(HumanHandoff).where(HumanHandoff.clinic_id == user.clinic_id)
+    if status == "open":
+        stmt = stmt.where(HumanHandoff.resolved_at.is_(None))
+    elif status == "resolved":
+        stmt = stmt.where(HumanHandoff.resolved_at.isnot(None))
+
+    count_stmt = select(func.count()).select_from(stmt.subquery())
+    total = (await session.execute(count_stmt)).scalar_one()
+
+    stmt = stmt.order_by(HumanHandoff.requested_at.desc())
+    stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    rows = (await session.execute(stmt)).scalars().all()
+
+    now = datetime.now(UTC)
+
+    def _to_out(h: HumanHandoff) -> dict:
+        wait = None
+        if h.accepted_at is None and h.resolved_at is None:
+            wait = int((now - h.requested_at).total_seconds())
+        return {
+            "id": h.id,
+            "conversation_id": h.conversation_id,
+            "reason": h.reason,
+            "requested_by": h.requested_by,
+            "requested_at": h.requested_at.isoformat(),
+            "accepted_by_user_id": h.accepted_by_user_id,
+            "accepted_at": h.accepted_at.isoformat() if h.accepted_at else None,
+            "wait_seconds": wait,
+        }
+
+    return PaginatedHandoffs(
+        items=[HandoffOut.model_validate(_to_out(h)) for h in rows],
         total=total,
         page=page,
         page_size=page_size,

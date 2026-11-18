@@ -60,3 +60,19 @@ class RealtimeHub:
             "handoff.requested",
         ]:
             bus.subscribe(evt_name, _on_event)
+
+    def subscribe_conversation_events(self) -> None:
+        """Assina conversation.updated e republica no tópico clinic:{id}."""
+        from app.core.events import get_event_bus
+
+        bus = get_event_bus()
+
+        async def _on_conv_event(event: Any) -> None:
+            clinic_id = event.payload.get("clinic_id")
+            if clinic_id:
+                await self.publish(f"clinic:{clinic_id}", {
+                    "type": event.name,
+                    "data": event.payload,
+                })
+
+        bus.subscribe("conversation.updated", _on_conv_event)
