@@ -659,3 +659,68 @@ Inicializa no startup: `RealtimeHub`, `FakeAgent`, `SimulatorChannel`, `app.stat
 | Ping a cada 25 s | Mantém conexão WebSocket ativa através de proxies com timeout de 30 s |
 | `FakeAgent` como padrão | Permite testes sem API de IA; porta `AgentPort` aceita qualquer implementação |
 | Importações em TYPE_CHECKING | `InboundMessage`, `RealtimeHub`, `UUID` e outros tipos de anotação só são importados em tempo de verificação de tipos, reduzindo dependências em tempo de execução |
+
+## Fase 9 — Atendimento humano
+
+**Branch:** `feature/handoff` | **Data:** 2026-11-17
+
+### Endpoints implementados
+
+| Método | Rota | Perfis | Descrição |
+|--------|------|--------|-----------|
+| `POST` | `/conversations/{id}/assign` | admin, attendant | Assume a conversa; body `{"userId": "uuid"}` (admin pode atribuir a outro) |
+| `POST` | `/conversations/{id}/messages` | admin, attendant | Envia mensagem (só assignee ou admin); body `{"content": "..."}` |
+| `POST` | `/conversations/{id}/release` | admin, attendant | Devolve ao bot; notifica paciente com mensagem de sistema |
+| `POST` | `/conversations/{id}/close` | admin, attendant | Encerra a conversa |
+| `GET`  | `/handoffs?status=open\|resolved` | admin, attendant | Fila de transferências com `waitSeconds` |
+
+### Diagrama de status da conversa
+
+```mermaid
+stateDiagram-v2
+    [*] --> bot : nova mensagem do paciente
+    bot --> waiting_human : agent.request_handoff
+    waiting_human --> human : POST /assign
+    human --> bot : POST /release
+    human --> closed : POST /close
+    waiting_human --> closed : POST /close
+    bot --> closed : POST /close
+    closed --> bot : próxima mensagem do paciente (nova conversa)
+```
+
+### Textos dos avisos ao paciente (`templates.py`)
+
+| Evento | Template |
+|--------|----------|
+| `appointment.confirmed` | ✅ Consulta confirmada com {professional} em {data}. Local: {endereço}. |
+| `appointment.rejected` | ❌ Consulta com {professional} em {data} não pôde ser confirmada. |
+| `appointment.cancelled` (pela clínica) | ⚠️ Consulta com {professional} em {data} foi cancelada pela clínica. |
+| `release_to_bot` | 👋 O atendimento humano foi encerrado. Estou aqui para continuar te ajudando! |
+
+### Eventos publicados
+
+| Evento | Tópico | Quando |
+|--------|--------|--------|
+| `conversation.updated` | `clinic:{id}` | assign, release, close |
+| `message.created` | `clinic:{id}` e `simulator:{id}:{phone}` | send message, release (mensagem de sistema) |
+
+### Ações auditadas
+
+`assign_conversation`, `send_message`, `release_conversation`, `close_conversation`,
+`appointment_notification_skipped.*`, `appointment_notification_error.*`
+
+### Decisões tomadas
+
+- **409 no assign**: apenas se `assigned_user_id != None AND != novo AND actor != admin`. Admin reassigna livremente.
+- **Notificações de agendamento**: não quebram a ação do CRM — falha é logada e auditada silenciosamente.
+- **cancelled_by**: só notifica paciente se `cancelled_by != "patient"` (cancelamento pela clínica).
+- **Canal via registry**: `get_channel(conv.channel)` via registry global; `SimulatorChannel` registrado no lifespan.
+- **release**: envia mensagem de sistema ao paciente via canal da conversa antes de mudar status.
+- **subscribe_conversation_events**: hub assina `conversation.updated` para republicar no tópico `clinic:{id}`, garantindo que o CRM receba atualizações de status em tempo real.
+
+### Testes criados
+
+| Arquivo | Cenários |
+|---------|---------|
+| `tests/unit/test_handoff.py` | 10 testes: assign ok, assign 409, assign attendant→ForbiddenError, admin reassign, send sem assignee→ForbiddenError, admin sempre pode enviar, release ok, release não-human→409, close ok, close repetido→409 |
+| `tests/integration/test_handoff.py` | 8 testes: 404 conversa inexistente, lista handoffs vazia, lista handoffs com waitSeconds, assign, dois atendentes→409, sem assignee→403, close, fluxo completo (assign→send→release→bot), notificação de appointment.confirmed cria mensagem |
