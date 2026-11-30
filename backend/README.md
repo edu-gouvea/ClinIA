@@ -2,6 +2,18 @@
 
 ---
 
+## Frente 7 — Testes de ponta a ponta e CI
+
+- `tests/e2e-api/` (raiz): Playwright com o front em modo API, esta API, PostgreSQL com migrations e
+  seed, e um Gemini roteirizado. A API roda com `AGENT_PROVIDER=gemini` e `GEMINI_API_BASE_URL`
+  apontando para o roteiro, então o provedor real, o laço do agente e as ferramentas são exercitados.
+- `npm run test:e2e:api` na raiz; o banco `clinia_e2e` é recriado a cada execução
+  (`tests/e2e-api/start-backend.sh`).
+- CI: `.github/workflows/fullstack.yml` roda esses testes; `backend.yml` e `frontend.yml` seguem
+  com lint, testes do backend (migrations reais) e testes do front no modo demonstração.
+
+---
+
 ## Frente 6 — Front ligado à API
 
 O front (raiz do repositório) passou a usar esta API por padrão; o modo demonstração fica atrás de

@@ -126,7 +126,17 @@ npm run test:e2e
 
 A configuração aproveita `/usr/bin/google-chrome` quando disponível. Em outra máquina, instale o Chromium de teste com `npx playwright install chromium`, ou informe o executável com `CLINIA_CHROME_PATH`. Para outra porta, use, por exemplo, `CLINIA_BASE_URL=http://localhost:3001 npm run test:e2e`.
 
-As capturas geradas pelos testes ficam em `docs/qa/` (fora do git). A integração contínua (`.github/workflows/frontend.yml`) roda lint, tipos, testes unitários, build e testes de navegador a cada push.
+Esses testes usam o modo demonstração. Um servidor já aberto na porta 3000 precisa estar nesse modo (`NEXT_PUBLIC_DATA_SOURCE=demo`); caso contrário, encerre-o antes.
+
+Os testes de ponta a ponta com o backend (`tests/e2e-api/`) rodam o front em modo API contra o FastAPI e o PostgreSQL reais, com um Gemini roteirizado (`tests/e2e-api/fake-gemini.mjs`) no lugar da API do Google. Cobrem login e perfis, paciente agendando pela IA no simulador até a consulta aparecer na agenda, encaminhamento à recepção com atualização ao vivo e resposta do atendente, e as propostas do assistente interno:
+
+```bash
+npm run test:e2e:api
+```
+
+Pré-requisitos: o PostgreSQL de desenvolvimento no ar (`docker compose up -d db` em `backend/`) e as dependências do backend instaladas em `backend/.venv`. A cada execução o banco `clinia_e2e` é apagado e recriado com migrations e seed (outro servidor pode ser indicado em `E2E_DATABASE_URL`). As portas 3100, 8001 e 8099 precisam estar livres.
+
+As capturas geradas pelos testes ficam em `docs/qa/` (fora do git). A integração contínua roda lint, tipos, testes unitários, build e testes de navegador a cada push (`.github/workflows/frontend.yml`) e os testes com o backend em `.github/workflows/fullstack.yml`.
 
 ## Versões e limites
 

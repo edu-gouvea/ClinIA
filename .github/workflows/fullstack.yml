@@ -1,0 +1,55 @@
+name: Integração completa
+# Front em modo API + FastAPI + PostgreSQL (migrations e seed) + Gemini roteirizado, no navegador.
+on:
+  push:
+    branches: [main, develop]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+permissions:
+  contents: read
+concurrency:
+  group: fullstack-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  e2e-api:
+    name: Testes de navegador com o backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/clinia_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - name: Dependências do backend
+        working-directory: backend
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # playwright.api.config.ts recria o banco, aplica as migrations, roda o seed e sobe API e front.
+      - run: npm run test:e2e:api
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-api
+          path: playwright-report-api/
+          retention-days: 7
