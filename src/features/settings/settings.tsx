@@ -23,7 +23,7 @@ const tabs: TabItem<SettingsTab>[] = [
 ];
 
 export function Settings() {
-  const { state, reset } = useDemo();
+  const { state, reset, mode } = useDemo();
   const router = useRouter();
   const params = useSearchParams();
   const requested = params.get('tab');
@@ -55,7 +55,7 @@ export function Settings() {
       {tab === 'clinic' ? <ClinicSettings /> : tab === 'availability' ? <AvailabilitySettings /> : <KnowledgeSettings />}
     </div>
 
-    <details className="card demo-tools">
+    {mode === 'demo' && <details className="card demo-tools">
       <summary>Ferramentas da demonstração</summary>
       <div className="demo-tools-body">
         <div>
@@ -69,7 +69,7 @@ export function Settings() {
           <Button variant="secondary" onClick={() => { action.clear(); setRestore(true); }}><RotateCcw size={16} />Restaurar demonstração</Button>
         </div>
       </div>
-    </details>
+    </details>}
 
     {restore && <Modal title="Restaurar demonstração?" onClose={() => !action.busy && setRestore(false)}>
       <p className="muted small">Todas as alterações feitas neste navegador serão substituídas pelos dados fictícios originais, incluindo mensagens, agendamentos, cadastros e histórico do assistente.</p>

@@ -26,7 +26,9 @@ export default defineConfig({
   // on port 3000 and only builds and starts a production server when nothing does;
   // it stops only the server it started, never an existing process.
   webServer: process.env.CLINIA_BASE_URL ? undefined : {
+    // The browser suite exercises the self-contained demonstration (no backend needed).
     command: 'npm run build && npm run start',
+    env: { NEXT_PUBLIC_DATA_SOURCE: 'demo' },
     url: 'http://localhost:3000/inicio',
     reuseExistingServer: true,
     timeout: 240_000,
