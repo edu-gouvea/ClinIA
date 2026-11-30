@@ -29,7 +29,25 @@ O front lê duas variáveis (modelo em `.env.example`; copie para `.env.local`):
 
 As variáveis são lidas na compilação: depois de trocá-las, reinicie `npm run dev` ou refaça `npm run build`.
 
-**Modo real.** Suba a API antes (`backend/README.md`: banco, `make migrate`, `make seed`, `make dev`) e entre com um usuário do seed, por exemplo `rafael@florescer.example` (senha de desenvolvimento em `backend/app/seed.py`). A origem do front precisa estar em `CORS_ORIGINS` do backend (padrão `http://localhost:3000`). A página **Simulador** envia mensagens como paciente pelo mesmo caminho do WhatsApp; a conversa aparece em Conversas sem recarregar. Sem chave do Gemini, a IA encaminha o paciente à recepção e o assistente interno responde que está indisponível.
+**Modo real, passo a passo (sem Docker).** Requisitos: Node.js 20.9+, Python 3.12, [uv](https://docs.astral.sh/uv/) e um PostgreSQL 16+ (instalado na máquina ou na nuvem, como o Supabase).
+
+```bash
+# 1. API
+cd backend
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[dev]"
+cp .env.example .env          # preencha DATABASE_URL com o seu PostgreSQL
+make migrate                  # cria tabelas, RLS e o papel da aplicação
+make seed                     # Clínica Florescer de demonstração
+make dev                      # API em http://localhost:8000
+
+# 2. Front, em outro terminal, na raiz
+npm ci
+npm run dev                   # http://localhost:3000/inicio
+```
+
+O usuário de `DATABASE_URL` precisa poder criar a extensão `btree_gist` e o papel `clinia_app` (o `postgres` do Supabase pode). Os testes do backend usam um segundo banco, em `TEST_DATABASE_URL`. Quem preferir pode subir os dois bancos locais com `make up` em `backend/` (Docker opcional). A publicação no Railway com Supabase está em [docs/DEPLOY.md](docs/DEPLOY.md).
+
+Entre com um usuário do seed, por exemplo `rafael@florescer.example` (senha de desenvolvimento em `backend/app/seed.py`). A origem do front precisa estar em `CORS_ORIGINS` do backend (padrão `http://localhost:3000`). A página **Simulador** envia mensagens como paciente pelo mesmo caminho do WhatsApp; a conversa aparece em Conversas sem recarregar. Sem chave do Gemini, a IA encaminha o paciente à recepção e o assistente interno responde que está indisponível.
 
 **Modo demonstração.** `NEXT_PUBLIC_DATA_SOURCE=demo npm run dev`. As seções abaixo sobre dados locais, relógio fixo, "Ver como" e ferramentas da demonstração valem só para este modo. Os testes de navegador (`npm run test:e2e`) usam este modo.
 

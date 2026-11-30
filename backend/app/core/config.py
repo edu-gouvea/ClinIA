@@ -85,14 +85,26 @@ class Settings(BaseSettings):
     @field_validator("database_url", "test_database_url", mode="before")
     @classmethod
     def _ensure_asyncpg(cls, v: str) -> str:
-        if v.startswith("postgresql://"):
-            return v.replace("postgresql://", "postgresql+asyncpg://", 1)
-        return v
+        """Aceita a URL como os provedores gerenciados entregam (Supabase, Railway)."""
+        for scheme in ("postgresql://", "postgres://"):
+            if v.startswith(scheme):
+                v = v.replace(scheme, "postgresql+asyncpg://", 1)
+        # O asyncpg usa ``ssl=``; ``sslmode=`` é do libpq e faria a conexão falhar.
+        return v.replace("?sslmode=", "?ssl=").replace("&sslmode=", "&ssl=")
 
     @field_validator("simulator_enabled", mode="before")
     @classmethod
     def _empty_is_none(cls, v: object) -> object:
         return None if v == "" else v
+
+    @model_validator(mode="after")
+    def _require_production_secrets(self) -> "Settings":
+        """Em produção a API não sobe com o segredo padrão nem com um segredo curto."""
+        if self.app_env == "production" and (
+            self.jwt_secret == "change-me-in-production" or len(self.jwt_secret) < 32
+        ):
+            raise ValueError("APP_ENV=production exige JWT_SECRET próprio, com 32 caracteres ou mais")
+        return self
 
     @model_validator(mode="after")
     def _require_cloud_credentials(self) -> "Settings":

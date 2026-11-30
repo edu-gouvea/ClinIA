@@ -2,6 +2,16 @@
 
 ---
 
+## Frente 8 — Execução local sem Docker e preparação para publicar
+
+- Guia único de execução local sem Docker no `README.md` da raiz; Docker segue opcional (`make up`).
+- `backend/railway.json` e `railway.json` (raiz): build, migrations antes do deploy, start em `$PORT`
+  e healthcheck. Roteiro completo em `docs/DEPLOY.md` (Supabase + Railway).
+- `DATABASE_URL` aceita `postgresql://` e `postgres://` e converte `sslmode=` para `ssl=`.
+- Em `APP_ENV=production` a API não sobe com o `JWT_SECRET` padrão ou com menos de 32 caracteres.
+
+---
+
 ## Frente 7 — Testes de ponta a ponta e CI
 
 - `tests/e2e-api/` (raiz): Playwright com o front em modo API, esta API, PostgreSQL com migrations e
