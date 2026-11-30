@@ -19,11 +19,14 @@ def test_only_the_cloud_gateway_builds_graph_api_requests():
     assert builders == {"services/whatsapp/cloud_gateway.py"}
 
 
-def test_http_client_is_used_only_inside_the_whatsapp_module():
+def test_http_client_is_used_only_at_the_integration_boundaries():
+    # Saída de rede só no módulo do WhatsApp e no provedor de LLM (Gemini).
+    allowed_file = "services/ai/llm.py"
     offenders = [
         str(path.relative_to(APP))
         for path, source in _source_files()
         if ("import httpx" in source or "import requests" in source)
         and path.relative_to(APP).parts[:2] != ("services", "whatsapp")
+        and str(path.relative_to(APP)) != allowed_file
     ]
     assert offenders == []
