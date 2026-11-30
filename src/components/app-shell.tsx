@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Activity, ArrowUpRight, CalendarDays, ChartColumn, FlaskConical, House, Menu, MessageCircle, Settings, Sparkles, Users, UsersRound, X, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowUpRight, CalendarDays, ChartColumn, FlaskConical, House, LogOut, Menu, MessageCircle, Settings, Smartphone, Sparkles, Users, UsersRound, X, type LucideIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useDemo } from './demo-provider';
 import { AssistantProvider, useAssistant } from './assistant-provider';
@@ -33,7 +33,7 @@ function Logo() {
 /** Sidebar body shared by the persistent rail (≥768 px) and the mobile drawer. */
 function SidebarContent({ onOpenAssistant, onOpenProfile }: { onOpenAssistant: () => void; onOpenProfile: () => void }) {
   const path = usePathname();
-  const { state, ready } = useDemo();
+  const { state, ready, mode } = useDemo();
   const live = ready;
   const waiting = live ? state.conversations.filter(c => c.status === 'aguardando').length : 0;
   const groupId = useId();
@@ -59,12 +59,13 @@ function SidebarContent({ onOpenAssistant, onOpenProfile }: { onOpenAssistant: (
     <div className="sidebar-spacer" />
     <div className="sidebar-list">
       <button type="button" className="sidebar-item sidebar-assistant" aria-label="Assistente IA" title="Assistente IA" onClick={onOpenAssistant}><Sparkles size={16} aria-hidden="true" /><span className="sidebar-label">Assistente IA</span></button>
+      {mode === 'http' && <Link href="/simulador" className={`sidebar-item${path.startsWith('/simulador') ? ' active' : ''}`} aria-current={path.startsWith('/simulador') ? 'page' : undefined} aria-label="Simulador de WhatsApp" title="Simulador de WhatsApp"><Smartphone size={16} aria-hidden="true" /><span className="sidebar-label">Simulador</span></Link>}
       <ThemeToggle />
     </div>
-    <div className="sidebar-demo" title={`Ambiente demonstrativo · ${demoText}`}>
+    {mode === 'demo' && <div className="sidebar-demo" title={`Ambiente demonstrativo · ${demoText}`}>
       <FlaskConical size={16} aria-hidden="true" className="sidebar-demo-icon" />
       <p className="sidebar-label"><strong>Ambiente demonstrativo</strong><span>{demoText}</span></p>
-    </div>
+    </div>}
     {user && <button type="button" className="sidebar-profile" onClick={onOpenProfile} aria-label={`Abrir perfil de ${user.name}`} title={`${user.name} · ${user.role}`}>
       <Avatar name={user.name} size="sm" /><span className="sidebar-label"><strong>{user.name}</strong><small>{user.role}</small></span>
     </button>}
@@ -73,7 +74,7 @@ function SidebarContent({ onOpenAssistant, onOpenProfile }: { onOpenAssistant: (
 
 function ShellContent({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const { state, ready, error, switchUser } = useDemo();
+  const { state, ready, error, switchUser, mode, signOut } = useDemo();
   const { openAssistant } = useAssistant();
   const user = currentUser(state);
   // Same table as the server: a management route the profile cannot open shows a 403 state.
@@ -116,18 +117,21 @@ function ShellContent({ children }: { children: React.ReactNode }) {
       <div className="drawer-close"><Button variant="ghost" size="icon" aria-label="Fechar menu" onClick={closeMenu}><X size={20} /></Button></div>
       <nav className="sidebar sidebar-drawer" aria-label="Navegação principal"><SidebarContent {...actions} /></nav>
     </Drawer>}
-    {profile && user && <Modal title="Seu perfil de demonstração" onClose={() => setProfile(false)}>
+    {profile && user && <Modal title={mode === 'demo' ? 'Seu perfil de demonstração' : 'Seu perfil'} onClose={() => setProfile(false)}>
       <div className="profile-header"><Avatar name={user.name} size="lg" /><div><h3>{user.name}</h3><p className="muted">{user.role} · {state.clinic.name}</p></div></div>
-      <p className="notice">Identidades fictícias para explorar o CRM. Autenticação, contas de acesso e provisionamento serão integrados em outra etapa.</p>
-      <fieldset className="profile-switch">
-        <legend>Ver como</legend>
-        {state.users.map(person => <label key={person.id} className="checkbox-label">
-          <input type="radio" name="demo-user" checked={person.id === user.id} onChange={() => void switchUser(person.id)} />
-          {person.name} <span className="muted">· {person.role}</span>
-        </label>)}
-        <small className="muted">A recepção não vê Visão gerencial, Equipe nem Configurações.</small>
-      </fieldset>
+      {mode === 'demo' && <>
+        <p className="notice">Identidades fictícias para explorar o CRM. Autenticação, contas de acesso e provisionamento serão integrados em outra etapa.</p>
+        <fieldset className="profile-switch">
+          <legend>Ver como</legend>
+          {state.users.map(person => <label key={person.id} className="checkbox-label">
+            <input type="radio" name="demo-user" checked={person.id === user.id} onChange={() => void switchUser(person.id)} />
+            {person.name} <span className="muted">· {person.role}</span>
+          </label>)}
+          <small className="muted">A recepção não vê Visão gerencial, Equipe nem Configurações.</small>
+        </fieldset>
+      </>}
       {can(user, 'clinic.manage') && <Link href="/gestao/configuracoes" className="btn btn-secondary" onClick={() => setProfile(false)}>Configurações da clínica <ArrowUpRight size={16} /></Link>}
+      {mode === 'http' && <Button variant="secondary" className="sidebar-signout" onClick={() => { setProfile(false); signOut(); }}><LogOut size={16} /> Sair</Button>}
     </Modal>}
   </>;
 }
