@@ -1,7 +1,7 @@
 """Mapeamento das tabelas do esquema ``clinia``."""
 
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Any
 
 from sqlalchemy import ForeignKey, text
@@ -92,6 +92,18 @@ class ProfessionalSpecialty(Base):
     clinic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinia.clinics.id"), primary_key=True)
     professional_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinia.professionals.id"), primary_key=True)
     specialty_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinia.specialties.id"), primary_key=True)
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
+
+
+class AvailabilitySnapshot(Base):
+    """Disponibilidade efetiva de um dia já encerrado: lista de ``{"start", "end"}`` (HH:MM)."""
+
+    __tablename__ = "availability_snapshots"
+    clinic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinia.clinics.id"), primary_key=True)
+    professional_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clinia.professionals.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    intervals: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(server_default=_now)
 
 
 class CalendarEntry(_ClinicRow, Base):
