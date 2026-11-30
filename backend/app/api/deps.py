@@ -11,6 +11,8 @@ from app.core.database import get_db as _get_db
 from app.core.errors import UnauthorizedError
 from app.core.security import TokenClaims, decode_token
 from app.repositories import catalog as catalog_repo
+from app.services.ai.agents import Limits
+from app.services.ai.llm import LLMProvider
 from app.services.context import ClinicContext
 from app.services.realtime.hub import RealtimeHub
 from app.services.whatsapp.container import WhatsAppModule
@@ -37,6 +39,14 @@ def get_patient_messenger(request: Request) -> PatientMessenger:
 # --- Autenticação e contexto da clínica ---
 def get_hub(request: Request) -> RealtimeHub:
     return request.app.state.realtime
+
+
+def get_llm(request: Request) -> LLMProvider:
+    return request.app.state.llm
+
+
+def get_agent_limits(settings: Settings = Depends(get_app_settings)) -> Limits:
+    return Limits(max_steps=settings.agent_max_steps, history_messages=settings.agent_history_messages)
 
 
 def get_claims(request: Request, settings: Settings = Depends(get_app_settings)) -> TokenClaims:

@@ -91,6 +91,13 @@ class MessageIn(ApiModel):
     message_id: str
 
 
+class AssistantIn(ApiModel):
+    question: str
+    context: str = ""
+    period: str = ""
+    conversation_id: uuid.UUID | None = None
+
+
 class Created(ApiModel):
     id: str
     status: Literal["ok"] = "ok"

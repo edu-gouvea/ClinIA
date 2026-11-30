@@ -20,6 +20,7 @@ from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIDMiddleware, configure_logging
+from app.services.ai.llm import build_provider
 from app.services.realtime.hub import RealtimeHub
 from app.services.whatsapp.container import WhatsAppModule, build_whatsapp_module
 from app.services.whatsapp.observability import configure_logging as configure_whatsapp_logging
@@ -53,6 +54,7 @@ def create_app(
     app.state.settings = settings
     app.state.whatsapp = whatsapp_module
     app.state.realtime = RealtimeHub()
+    app.state.llm = build_provider(settings)
 
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(

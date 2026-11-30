@@ -8,11 +8,14 @@ das mensagens em log.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
 from app.core.logging import get_logger
+
+if TYPE_CHECKING:
+    from app.core.config import Settings
 
 logger = get_logger(__name__)
 
@@ -188,3 +191,14 @@ class ScriptedProvider:
         if isinstance(step, Exception):
             raise step
         return step(system, turns, tools) if callable(step) else step
+
+
+def build_provider(settings: Settings) -> LLMProvider:
+    if settings.agent_provider == "gemini":
+        return GeminiProvider(
+            settings.gemini_api_key.get_secret_value(),
+            settings.gemini_model,
+            settings.gemini_api_base_url,
+            settings.agent_timeout_seconds,
+        )
+    return ScriptedProvider()
