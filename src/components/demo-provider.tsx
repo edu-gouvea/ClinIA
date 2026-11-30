@@ -127,7 +127,10 @@ export function DemoProvider({ children, source = isDemo ? localDemoSource : htt
 
   const server = useMemo(() => ({ state: initialState, ready: false, error: null, act, reset, switchUser, mode: dataMode, ask, signOut }), [initialState, act, reset, switchUser, ask, signOut]);
   const value = useMemo(() => ({ live: { state, ready, error, act, reset, switchUser, mode: dataMode, ask, signOut }, server }), [state, ready, error, act, reset, switchUser, ask, signOut, server]);
-  return <DemoContext.Provider value={value}>{signedIn === false ? <LoginScreen /> : children}</DemoContext.Provider>;
+  return <DemoContext.Provider value={value}>{signedIn === false ? <LoginScreen />
+    // Real mode shows nothing of the CRM before the clinic's own data arrives.
+    : !isDemo && !ready ? <div className="app-loading" role="status">{error ?? 'Preparando sua clínica…'}</div>
+    : children}</DemoContext.Provider>;
 }
 
 export function useDemo(): DemoContextValue {

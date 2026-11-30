@@ -5,6 +5,7 @@ As respostas ficam em memória para o frontend buscá-las por polling em
 """
 
 import itertools
+import uuid
 from collections import defaultdict, deque
 from datetime import UTC, datetime
 from typing import Literal
@@ -27,6 +28,8 @@ class SimulatorGateway:
 
     def __init__(self, max_per_phone: int = 500) -> None:
         self._ids = itertools.count(1)
+        # O contador recomeça a cada execução; o prefixo mantém os ids externos únicos no banco.
+        self._run = uuid.uuid4().hex[:12]
         self._replies: defaultdict[str, deque[SimulatorReply]] = defaultdict(lambda: deque(maxlen=max_per_phone))
 
     async def send_text(self, msg: OutboundMessage) -> SendResult:
@@ -40,7 +43,7 @@ class SimulatorGateway:
             sent_at=datetime.now(UTC),
         )
         self._replies[msg.to_phone].append(reply)
-        return SendResult(ok=True, external_ids=[f"sim-{reply.id}"])
+        return SendResult(ok=True, external_ids=[f"sim-{self._run}-{reply.id}"])
 
     def list_replies(self, phone: str, after: int | None = None) -> list[SimulatorReply]:
         replies = self._replies.get(phone, ())
