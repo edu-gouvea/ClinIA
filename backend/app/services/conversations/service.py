@@ -184,7 +184,6 @@ async def record_delivery(ctx: ClinicContext, message: Message, delivery: str, e
     if message.delivery == "pendente" and delivery == "enviada" and message.author == "humano":
         session = await ctx.session.get(ConversationSession, message.session_id)
         retried = message.attempts > 1
-        ctx.session.add_all([])
         ctx.audit(
             "conversation.send",
             "conversation",
