@@ -1,10 +1,20 @@
-"""Configuração da aplicação via variáveis de ambiente (Pydantic Settings)."""
+"""Configuração da aplicação via variáveis de ambiente (Pydantic Settings).
 
+Cada frente acrescenta aqui o seu bloco de variáveis, sempre com entrada
+correspondente em ``.env.example``.
+"""
+
+from enum import Enum
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class WhatsAppMode(str, Enum):
+    SIMULATOR = "simulator"
+    CLOUD = "cloud"
 
 
 class Settings(BaseSettings):
@@ -14,31 +24,49 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Aplicação
+    # --- Aplicação ---
     app_name: str = "ClinIA"
     app_env: Literal["development", "staging", "production", "test"] = "development"
 
-    # Banco de dados
+    # --- Banco de dados ---
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/clinia"
     test_database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5433/clinia_test"
 
-    # JWT
+    # --- JWT ---
     jwt_secret: str = "change-me-in-production"
     jwt_access_minutes: int = 30
     jwt_refresh_days: int = 7
 
-    # CORS
-    cors_origins: list[str] = ["http://localhost:3000"]
+    # --- CORS ---
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 
-    # Log
+    # --- Logs ---
     log_level: str = "INFO"
 
-    # CRM externo
+    # --- CRM ---
     caminho_do_crm: str = ""
 
-    # Feature flags
-    simulator_enabled: bool = True
-    agent_provider: Literal["fake", "openai", "anthropic"] = "fake"
+    # --- Agente de IA ---
+    agent_provider: Literal["fake", "gemini"] = "fake"
+
+    # --- WhatsApp / Integrações ---
+    whatsapp_mode: WhatsAppMode = WhatsAppMode.SIMULATOR
+    whatsapp_access_token: SecretStr = SecretStr("")
+    whatsapp_phone_number_id: str = ""
+    whatsapp_app_secret: SecretStr = SecretStr("")
+    whatsapp_verify_token: SecretStr = SecretStr("")
+    whatsapp_graph_version: str = ""
+    whatsapp_api_base_url: str = "https://graph.facebook.com"
+    whatsapp_http_timeout_seconds: float = 10.0
+    whatsapp_send_max_attempts: int = 3
+    # None = habilitado apenas quando WHATSAPP_MODE=simulator
+    simulator_enabled: bool | None = None
+
+    @property
+    def simulator_active(self) -> bool:
+        if self.simulator_enabled is not None:
+            return self.simulator_enabled
+        return self.whatsapp_mode is WhatsAppMode.SIMULATOR
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -53,6 +81,27 @@ class Settings(BaseSettings):
         if v.startswith("postgresql://"):
             return v.replace("postgresql://", "postgresql+asyncpg://", 1)
         return v
+
+    @field_validator("simulator_enabled", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v: object) -> object:
+        return None if v == "" else v
+
+    @model_validator(mode="after")
+    def _require_cloud_credentials(self) -> "Settings":
+        if self.whatsapp_mode is not WhatsAppMode.CLOUD:
+            return self
+        required = {
+            "WHATSAPP_ACCESS_TOKEN": self.whatsapp_access_token.get_secret_value(),
+            "WHATSAPP_PHONE_NUMBER_ID": self.whatsapp_phone_number_id,
+            "WHATSAPP_APP_SECRET": self.whatsapp_app_secret.get_secret_value(),
+            "WHATSAPP_VERIFY_TOKEN": self.whatsapp_verify_token.get_secret_value(),
+            "WHATSAPP_GRAPH_VERSION": self.whatsapp_graph_version,
+        }
+        missing = [name for name, value in required.items() if not value.strip()]
+        if missing:
+            raise ValueError(f"WHATSAPP_MODE=cloud exige as variáveis: {', '.join(missing)}")
+        return self
 
 
 @lru_cache

@@ -1,8 +1,9 @@
-"""Fixtures de teste: banco isolado por transação e AsyncClient configurado."""
+"""Fixtures de teste: ambiente isolado, banco isolado por transação e AsyncClient."""
 
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncGenerator  # noqa: TC003
 
 import pytest
@@ -17,6 +18,14 @@ from sqlalchemy.ext.asyncio import (
 from app.core.config import Settings
 from app.core.database import Base, get_db
 from app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def _isolate_env(monkeypatch):
+    """Garante que variáveis do ambiente do desenvolvedor não vazem para os testes."""
+    for name in list(os.environ):
+        if name.startswith(("WHATSAPP_", "SIMULATOR_")):
+            monkeypatch.delenv(name, raising=False)
 
 # ── motor de teste (compartilhado pela sessão inteira) ────────────────────────
 

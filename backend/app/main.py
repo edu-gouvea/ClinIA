@@ -3,34 +3,55 @@
 Execução local (a partir de ``backend/``)::
 
     uvicorn app.main:create_app --factory --reload
+
+A fábrica evita que a configuração seja lida no import, o que facilita os testes.
 """
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes import simulator, whatsapp
 from app.core.config import Settings, get_settings
-from app.core.database import get_session_factory
+from app.core.database import get_db
 from app.core.errors import register_error_handlers
-from app.core.logging import RequestIDMiddleware, configure_logging, get_logger
+from app.core.logging import RequestIDMiddleware, configure_logging
+from app.services.whatsapp.container import WhatsAppModule, build_whatsapp_module
+from app.services.whatsapp.observability import configure_logging as configure_whatsapp_logging
 
-logger = get_logger(__name__)
+API_PREFIX = "/api/v1"
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    whatsapp_module: WhatsAppModule | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
 
     configure_logging(settings.log_level)
+    configure_whatsapp_logging()
+    whatsapp_module = whatsapp_module or build_whatsapp_module(settings)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await whatsapp_module.aclose()
 
     app = FastAPI(
         title=settings.app_name,
-        docs_url="/api/v1/docs",
-        redoc_url="/api/v1/redoc",
-        openapi_url="/api/v1/openapi.json",
+        docs_url=f"{API_PREFIX}/docs",
+        redoc_url=f"{API_PREFIX}/redoc",
+        openapi_url=f"{API_PREFIX}/openapi.json",
+        lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.whatsapp = whatsapp_module
 
-    # Middlewares
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -40,15 +61,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Handlers de erro globais
     register_error_handlers(app)
 
-    # Rotas
-    @app.get("/api/v1/health", tags=["infra"])
-    async def health() -> dict:
-        factory = get_session_factory()
-        async with factory() as session:
-            await session.execute(text("SELECT 1"))
+    @app.get(f"{API_PREFIX}/health", tags=["infra"])
+    async def health(session: AsyncSession = Depends(get_db)) -> dict:
+        await session.execute(text("SELECT 1"))
         return {"status": "ok"}
 
+    app.include_router(whatsapp.router, prefix=API_PREFIX)
+    if settings.simulator_active:
+        app.include_router(simulator.router, prefix=API_PREFIX)
     return app

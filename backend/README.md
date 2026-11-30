@@ -56,6 +56,8 @@ Veja `.env.example` para a lista completa. Variáveis obrigatórias em produçã
 | `JWT_SECRET` | Segredo para assinar tokens JWT |
 | `CORS_ORIGINS` | Origens permitidas (separadas por vírgula) |
 | `CAMINHO_DO_CRM` | Caminho/URL do CRM externo |
+| `AGENT_PROVIDER` | `fake` (testes) ou `gemini` |
+| `WHATSAPP_MODE` | `simulator` (padrão) ou `cloud`; em `cloud` todas as `WHATSAPP_*` são obrigatórias |
 
 ---
 
@@ -117,7 +119,7 @@ backend/
 │   └── services/
 │       ├── scheduling/
 │       ├── conversations/
-│       ├── channels/
+│       ├── whatsapp/             # webhook Cloud API, envio, simulador (docs/integracao-whatsapp.md)
 │       ├── ai/
 │       ├── realtime/
 │       └── audit/
