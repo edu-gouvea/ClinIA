@@ -5,19 +5,25 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import AsyncGenerator  # noqa: TC003
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
+from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
 
+from alembic import command
 from app.core.config import Settings
-from app.core.database import Base, get_db
+from app.core.database import get_db
 from app.main import create_app
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
@@ -46,14 +52,26 @@ def event_loop_policy():
     return asyncio.DefaultEventLoopPolicy()
 
 
+def _alembic_config(url: str) -> Config:
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    config.attributes["url"] = url
+    return config
+
+
 @pytest_asyncio.fixture(scope="session")
 async def db_engine(test_settings: Settings):
-    engine = create_async_engine(test_settings.test_database_url, echo=False)
+    """Aplica as migrações reais uma vez por sessão (RLS, exclusões e triggers inclusos)."""
+    url = test_settings.test_database_url
+    engine = create_async_engine(url, echo=False)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("DROP SCHEMA IF EXISTS clinia CASCADE"))
+        await conn.execute(text("DROP TABLE IF EXISTS public.alembic_version"))
+    await asyncio.to_thread(command.upgrade, _alembic_config(url), "head")
     yield engine
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text("DROP SCHEMA IF EXISTS clinia CASCADE"))
+        await conn.execute(text("DROP TABLE IF EXISTS public.alembic_version"))
     await engine.dispose()
 
 
@@ -62,7 +80,7 @@ async def db_engine(test_settings: Settings):
 @pytest_asyncio.fixture
 async def db_session(db_engine) -> AsyncGenerator[AsyncSession, None]:
     async with db_engine.connect() as conn:
-        await conn.begin_nested()
+        await conn.begin()
         session_factory = async_sessionmaker(conn, expire_on_commit=False, autoflush=False)
         async with session_factory() as session:
             yield session

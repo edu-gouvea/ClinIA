@@ -19,7 +19,7 @@ migrate:
 	$(ALEMBIC) upgrade head
 
 revision:
-	$(ALEMBIC) revision --autogenerate -m "$(m)"
+	$(ALEMBIC) revision -m "$(m)"
 
 seed:
 	$(PYTHON) scripts/seed.py
