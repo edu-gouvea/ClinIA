@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import AsyncGenerator  # noqa: TC003
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -103,6 +104,13 @@ async def client(  # noqa: E501
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+
+    @asynccontextmanager
+    async def db_scope():
+        # O canal (webhook, simulador, envio) usa a mesma transação revertida do teste.
+        yield db_session
+
+    app.state.db_scope = db_scope
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"

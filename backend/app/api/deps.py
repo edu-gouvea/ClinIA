@@ -14,6 +14,7 @@ from app.repositories import catalog as catalog_repo
 from app.services.ai.agents import Limits
 from app.services.ai.llm import LLMProvider
 from app.services.context import ClinicContext
+from app.services.conversations.channel import ChannelBridge
 from app.services.realtime.hub import RealtimeHub
 from app.services.whatsapp.container import WhatsAppModule
 from app.services.whatsapp.outbound import PatientMessenger
@@ -39,6 +40,10 @@ def get_patient_messenger(request: Request) -> PatientMessenger:
 # --- Autenticação e contexto da clínica ---
 def get_hub(request: Request) -> RealtimeHub:
     return request.app.state.realtime
+
+
+def get_channel_bridge(request: Request) -> ChannelBridge | None:
+    return request.app.state.channel_bridge
 
 
 def get_llm(request: Request) -> LLMProvider:

@@ -70,8 +70,9 @@ async def test_attendant_reply_over_cloud_api_respects_24h_window():
 
 def test_simulator_conversation_can_be_taken_over_by_attendant():
     # Com os stubs: paciente fala pelo simulador, atendente responde pela conversa criada
-    app = create_app(Settings(_env_file=None))
-    module = app.state.whatsapp
+    settings = Settings(_env_file=None)
+    module = build_whatsapp_module(settings)
+    app = create_app(settings, whatsapp_module=module)
     client = TestClient(app)
     client.post("/api/v1/simulator/messages", json={"phone": "5583999990001", "text": "Quero falar com alguém"})
 

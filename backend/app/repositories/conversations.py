@@ -92,3 +92,18 @@ async def audit_events(session: AsyncSession, clinic_id: uuid.UUID, entity_types
 async def ai_runs(session: AsyncSession, clinic_id: uuid.UUID, session_id: uuid.UUID) -> list[AiRun]:
     query = select(AiRun).where(AiRun.clinic_id == clinic_id, AiRun.session_id == session_id)
     return list(await session.scalars(query.order_by(AiRun.created_at, AiRun.id)))
+
+
+async def session_conversation(
+    session: AsyncSession, clinic_id: uuid.UUID, session_id: uuid.UUID
+) -> Conversation | None:
+    query = (
+        select(Conversation)
+        .join(
+            ConversationSession,
+            (ConversationSession.clinic_id == Conversation.clinic_id)
+            & (ConversationSession.conversation_id == Conversation.id),
+        )
+        .where(Conversation.clinic_id == clinic_id, ConversationSession.id == session_id)
+    )
+    return await session.scalar(query)

@@ -51,6 +51,18 @@ class InboundDispatcher:
 
     async def apply_status(self, update: DeliveryStatusUpdate) -> None:
         found = await self._store.update_delivery_status(update)
+        on_status = getattr(self.handler, "on_status", None)
+        if on_status is not None:
+            try:
+                await on_status(update)
+            except Exception as exc:  # noqa: BLE001 — um status com erro não derruba os demais
+                log_event(
+                    "status_handler_failed",
+                    logging.ERROR,
+                    channel=update.channel,
+                    external_id=update.external_id,
+                    error=type(exc).__name__,
+                )
         if update.status is DeliveryStatus.FAILED:
             log_event(
                 "delivery_failed",

@@ -17,13 +17,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes import auth, crm, realtime, simulator, whatsapp
 from app.core.config import Settings, get_settings
-from app.core.database import get_db
+from app.core.database import get_db, get_session_factory
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIDMiddleware, configure_logging
 from app.services.ai.llm import build_provider
+from app.services.conversations.channel import ChannelBridge, SqlChannelMessageStore
 from app.services.realtime.hub import RealtimeHub
 from app.services.whatsapp.container import WhatsAppModule, build_whatsapp_module
 from app.services.whatsapp.observability import configure_logging as configure_whatsapp_logging
+from app.services.whatsapp.registry import GatewayRegistry
 
 API_PREFIX = "/api/v1"
 
@@ -37,7 +39,20 @@ def create_app(
 
     configure_logging(settings.log_level)
     configure_whatsapp_logging()
-    whatsapp_module = whatsapp_module or build_whatsapp_module(settings)
+    hub = RealtimeHub()
+    bridge: ChannelBridge | None = None
+    if whatsapp_module is None:
+        # Canal ligado às conversas reais; quem injeta um módulo (testes do canal) mantém o seu handler.
+        def handler_factory(registry: GatewayRegistry) -> ChannelBridge:
+            nonlocal bridge
+            bridge = ChannelBridge(registry, settings, hub, lambda: app.state.llm, lambda: app.state.db_scope())
+            return bridge
+
+        whatsapp_module = build_whatsapp_module(
+            settings,
+            handler_factory=handler_factory,
+            store=SqlChannelMessageStore(lambda: app.state.db_scope()),
+        )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -53,7 +68,9 @@ def create_app(
     )
     app.state.settings = settings
     app.state.whatsapp = whatsapp_module
-    app.state.realtime = RealtimeHub()
+    app.state.realtime = hub
+    app.state.channel_bridge = bridge
+    app.state.db_scope = lambda: get_session_factory()()
     app.state.llm = build_provider(settings)
 
     app.add_middleware(RequestIDMiddleware)

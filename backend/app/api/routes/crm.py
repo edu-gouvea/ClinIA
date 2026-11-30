@@ -2,10 +2,11 @@
 
 import uuid
 from datetime import date
+from functools import partial
 
 from fastapi import APIRouter, Depends, Query
 
-from app.api.deps import get_agent_limits, get_context, get_llm
+from app.api.deps import get_agent_limits, get_channel_bridge, get_context, get_llm
 from app.schemas.api import (
     AppointmentIn,
     AppointmentStatusIn,
@@ -25,6 +26,7 @@ from app.services.ai.agents import Limits
 from app.services.ai.llm import LLMProvider
 from app.services.context import ClinicContext, parse_time
 from app.services.conversations import service as conversations
+from app.services.conversations.channel import ChannelBridge
 from app.services.scheduling import appointments, availability
 
 router = APIRouter(tags=["crm"])
@@ -171,8 +173,16 @@ async def close_conversation(conversation_id: uuid.UUID, ctx: ClinicContext = De
 
 
 @router.post("/conversations/{conversation_id}/messages")
-async def send_message(conversation_id: uuid.UUID, body: MessageIn, ctx: ClinicContext = Depends(get_context)) -> dict:
-    message, _should_send = await conversations.send(ctx, conversation_id, body.text, body.message_id)
+async def send_message(
+    conversation_id: uuid.UUID,
+    body: MessageIn,
+    ctx: ClinicContext = Depends(get_context),
+    bridge: ChannelBridge | None = Depends(get_channel_bridge),
+) -> dict:
+    """Grava a mensagem como pendente; o envio pelo canal roda depois do commit e avisa pelo tempo real."""
+    message, should_send = await conversations.send(ctx, conversation_id, body.text, body.message_id)
+    if should_send and bridge is not None:
+        ctx.after_commit.append(partial(bridge.deliver, ctx.clinic_id, message.id))
     return {"id": message.idempotency_key, "delivery": message.delivery, "attempts": message.attempts}
 
 

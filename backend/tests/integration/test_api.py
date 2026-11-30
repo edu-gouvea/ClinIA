@@ -389,7 +389,8 @@ async def test_conversation_lifecycle(client, admin, attendant):
     sent = await client.post(f"{url}/messages", json=message, headers=attendant)
     assert sent.status_code == 200 and sent.json() == {"id": "msg-1", "delivery": "pendente", "attempts": 1}
     repeated = await client.post(f"{url}/messages", json=message, headers=attendant)
-    assert repeated.json() == sent.json()
+    # A repetição não duplica; o envio pelo canal já aconteceu depois do commit.
+    assert repeated.json() == {**sent.json(), "delivery": "enviada"}
     _error(await client.post(f"{url}/messages", json={**message, "text": "  "}, headers=attendant), 422,
            "VALIDATION_ERROR")  # fmt: skip
     _error(await client.post(f"{url}/messages", json={"text": "x" * 5001, "messageId": "m2"}, headers=attendant), 422,

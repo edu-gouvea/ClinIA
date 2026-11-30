@@ -14,7 +14,9 @@ PHONE = "5583999990001"
 
 @pytest.fixture
 def client():
-    with TestClient(create_app(Settings(_env_file=None))) as client:
+    # Módulo do canal isolado, com o handler de eco; a ligação real está em tests/integration/test_channel.py
+    settings = Settings(_env_file=None)
+    with TestClient(create_app(settings, whatsapp_module=build_whatsapp_module(settings))) as client:
         yield client
 
 
