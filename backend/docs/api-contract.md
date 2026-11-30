@@ -4,6 +4,82 @@ Versão: `v1` · Prefixo: `/api/v1`
 
 ---
 
+> **Vigente:** a seção [API implementada](#api-implementada-frente-3) descreve o que o servidor expõe hoje e
+> prevalece sobre o rascunho da Fase 1 que vem depois dela, mantido como histórico de projeto.
+
+---
+
+## API implementada (Frente 3)
+
+Prefixo `/api/v1`. Campos em camelCase, os mesmos nomes de `src/lib/types.ts` do CRM. Datas (`date`,
+`YYYY-MM-DD`) e horas (`start`/`end`, `HH:MM`) são hora de parede no fuso da clínica; instantes (`at`, `now`)
+são ISO 8601 com deslocamento. O banco guarda UTC.
+
+Fluxo do CRM: carrega `GET /snapshot`, envia um comando por recurso e recarrega o snapshot (também quando o
+WebSocket avisa que algo mudou). Escritas respondem `{"id": "...", "status": "ok"}`.
+
+### Autenticação
+
+Todas as rotas abaixo, exceto login e refresh, exigem `Authorization: Bearer <accessToken>`.
+
+| Rota | Corpo | Resposta |
+|---|---|---|
+| `POST /auth/login` | `email`, `password`, `clinic?` (slug, só se o e-mail existir em mais de uma clínica) | `accessToken`, `refreshToken`, `user` |
+| `POST /auth/refresh` | `refreshToken` | idem |
+| `GET /auth/me` | — | `id`, `name`, `email`, `role` (cargo), `access` (`admin`\|`attendant`) |
+
+### Leitura
+
+| Rota | Resposta |
+|---|---|
+| `GET /snapshot` | O `DemoState` do CRM: `clinic`, `users`, `patients`, `professionals`, `blocks`, `appointments`, `conversations`, `knowledge`, `assistantHistory`, `availabilityHistory`, mais `referenceDate`, `now` e `currentUserId` vindos do servidor |
+| `GET /availability?professionalId&date&duration=30&patientId?&excludeAppointmentId?` | `{"date", "slots": ["08:00", ...]}` — inícios livres, só no futuro |
+
+### Comandos (equivalência com `Command` do CRM)
+
+| Comando do CRM | Rota | Perfil |
+|---|---|---|
+| `appointment.save` (novo) | `POST /appointments` | qualquer |
+| `appointment.save` (remarcar) | `PUT /appointments/{id}` | qualquer |
+| `appointment.status` | `POST /appointments/{id}/status` — `status`, `reason?` | qualquer |
+| `patient.save` | `POST /patients`, `PUT /patients/{id}` — `allowSharedPhone?` | qualquer |
+| `professional.save` | `POST /professionals`, `PUT /professionals/{id}` | admin |
+| `clinic.save` | `PUT /clinic` | admin |
+| `block.save` | `POST /blocks`, `PUT /blocks/{id}` | qualquer |
+| `block.delete` | `DELETE /blocks/{id}` (204) | qualquer |
+| `knowledge.save` | `POST /knowledge`, `PUT /knowledge/{id}` | admin |
+| `conversation.claim` | `POST /conversations/{id}/claim` | qualquer |
+| `conversation.return` | `POST /conversations/{id}/return` | responsável |
+| `conversation.close` | `POST /conversations/{id}/close` | responsável |
+| `conversation.send` | `POST /conversations/{id}/messages` — `text`, `messageId` (idempotência) | responsável |
+
+`conversation.receive`, `conversation.ai_reply` e `conversation.delivery` não são rotas do CRM: são chamados no
+servidor pelo canal (WhatsApp/simulador) e pelo agente de IA (`app/services/conversations/service.py`).
+`assistant.add` entra com o assistente interno (Frente 4).
+
+### Erros
+
+`{"error": {"code", "message", "details"}}`; quando há um campo a corrigir, ele vem em `details.field`.
+
+| HTTP | `code` | Código no CRM (`ErrorCode`) |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | (volta ao login) |
+| 403 | `FORBIDDEN` | `forbidden` |
+| 404 | `NOT_FOUND` | `not_found` |
+| 409 | `CONFLICT` | `conflict` |
+| 409 | `INVALID_STATE` | `invalid_state` |
+| 422 | `VALIDATION_ERROR` | `validation` |
+| 503 | `SERVICE_UNAVAILABLE` | `unavailable` |
+
+### Tempo real
+
+`WS /api/v1/ws/events`. A primeira mensagem do cliente é `{"type": "auth", "token": "<accessToken>"}`
+(token inválido fecha com código 4401). O servidor responde `{"type": "ready"}` e depois envia
+`{"type": "changed", "topics": ["appointment", "conversation", ...]}` a cada alteração confirmada na clínica,
+além de `{"type": "ping"}` periódico. O aviso não carrega dados: o CRM recarrega o snapshot.
+
+---
+
 ## Convenção de nomes
 
 O CRM usa **camelCase** em todos os tipos TypeScript e mocks (ex.: `patientId`, `cancelReason`, `assigneeId`). A API segue a mesma convenção para garantir compatibilidade sem transformação no frontend.

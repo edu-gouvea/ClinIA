@@ -292,3 +292,45 @@ Usuários: `marina@florescer.example` (admin), `rafael@florescer.example` e `bea
 ### Testes
 
 Os testes de integração aplicam as migrações reais no banco de teste (`make up`), então RLS, exclusões e triggers são exercitados de verdade: `tests/integration/test_database.py`.
+
+---
+
+## Frente 3 — Domínio e API
+
+O servidor passa a aplicar as regras que antes só existiam no navegador (`src/lib/services.ts`,
+`scheduling.ts`, `booking.ts`, `metrics.ts`, `permissions.ts`). Contrato completo em
+[`docs/api-contract.md`](docs/api-contract.md#api-implementada-frente-3).
+
+**Camadas**
+
+| Onde | O quê |
+|---|---|
+| `app/api/routes/auth.py`, `crm.py`, `realtime.py` | Rotas finas: login/refresh/me, `GET /snapshot`, `GET /availability`, um comando por recurso e o WebSocket |
+| `app/api/deps.py` → `get_context` | Uma transação por requisição, restrita à clínica do token (papel `clinia_app` + RLS). Confirma ao final, publica no tempo real e roda efeitos pós-commit |
+| `app/services/context.py` | `ClinicContext`: clínica, usuário, relógio, permissões, auditoria e conversão hora de parede ↔ UTC |
+| `app/services/scheduling/` | Disponibilidade (clínica ∩ profissional − bloqueios), horários livres, agendar, remarcar, situações, bloqueios |
+| `app/services/registry.py` | Pacientes (telefone compartilhado), profissionais, clínica (fuso fixo), base de conhecimento |
+| `app/services/conversations/service.py` | Assumir, devolver, encerrar, enviar (idempotente), relatórios de entrega, mensagem recebida (nova sessão após encerramento) e resposta da IA com encaminhamento |
+| `app/services/snapshot.py` | Monta o `DemoState` que o CRM consome |
+| `app/services/realtime/hub.py` | Avisos por clínica para o WebSocket |
+| `app/repositories/` | Todo o SQL, sempre com `clinic_id` |
+
+**Garantias**
+
+- **Auditoria** gravada na mesma transação de cada alteração; nunca recebe texto de mensagem.
+- **Concorrência**: dois atendentes assumindo a mesma conversa — um vence, o outro recebe 403. Dois
+  agendamentos simultâneos no mesmo horário — um vence, os outros recebem 409 (trava de sobreposição do banco).
+- **Isolamento**: recurso de outra clínica responde 404 e não aparece no snapshot.
+- **Erros do PostgreSQL** viram o contrato de erro (`from_database_error` em `core/errors.py`).
+- **Capacidade histórica**: a revisão `0003` cria `availability_snapshots`; a disponibilidade de cada dia
+  encerrado é congelada para que mudanças de escala não alterem indicadores passados.
+
+**Requisito de implantação:** o usuário de `DATABASE_URL` precisa ser dono das tabelas com `BYPASSRLS` (ou
+superusuário, como no Docker Compose). Ele é usado só onde a clínica ainda não é conhecida (login, webhook,
+seed); toda requisição autenticada troca para `clinia_app`.
+
+**Fica para as próximas frentes:** envio das mensagens do atendente pelo WhatsApp e ligação do webhook ao
+service de conversas (Frente 5), agente e assistente com Gemini (Frente 4), `HttpDataSource` no CRM (Frente 6).
+
+**Testes:** `tests/integration/test_api.py` (API ponta a ponta), `tests/integration/test_domain.py`
+(canal, tempo real, concorrência em conexões reais) e `tests/unit/test_domain_helpers.py`.
