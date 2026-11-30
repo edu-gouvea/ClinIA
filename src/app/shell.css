@@ -331,3 +331,12 @@
 .profile-switch { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .profile-switch legend { padding: 0 var(--space-1); font: var(--type-body-sm); font-weight: 500; color: var(--muted); }
 .profile-switch small { font: var(--type-caption); }
+
+/* Sign-in (real API mode) */
+.login-page { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-4); background: var(--bg); }
+.login-card { width: min(100%, 380px); display: grid; gap: var(--space-3); padding: var(--space-6); border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.login-card h1 { font-size: 1.25rem; margin: 0; }
+.login-card .muted { margin: 0; }
+.login-brand { display: flex; align-items: center; gap: var(--space-2); }
+.login-error { color: var(--danger-ink); margin: 0; font-size: .875rem; }
+.sidebar-signout { margin-top: var(--space-2); }
