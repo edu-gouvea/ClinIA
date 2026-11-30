@@ -51,6 +51,8 @@ class Patient(_ClinicRow, Base):
     insurance: Mapped[str] = mapped_column(server_default="")
     administrative_notes: Mapped[str] = mapped_column(server_default="")
     active: Mapped[bool] = mapped_column(server_default=text("true"))
+    #: Contato novo do canal: nome e convênio ainda não confirmados pelo paciente.
+    registration_pending: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class Professional(_ClinicRow, Base):

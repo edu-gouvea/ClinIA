@@ -47,7 +47,14 @@ class Settings(BaseSettings):
     caminho_do_crm: str = ""
 
     # --- Agente de IA ---
+    # "fake" não chama rede: respostas roteirizadas, para testes e desenvolvimento sem chave.
     agent_provider: Literal["fake", "gemini"] = "fake"
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_api_base_url: str = "https://generativelanguage.googleapis.com"
+    agent_timeout_seconds: float = 30.0
+    agent_max_steps: int = 8
+    agent_history_messages: int = 30
 
     # --- WhatsApp / Integrações ---
     whatsapp_mode: WhatsAppMode = WhatsAppMode.SIMULATOR

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
-from app.models import AuditEvent, Conversation, ConversationSession, HumanHandoff, Message
+from app.models import AiRun, AuditEvent, Conversation, ConversationSession, HumanHandoff, Message
 
 if TYPE_CHECKING:
     import uuid
@@ -87,3 +87,8 @@ async def list_handoffs(
 async def audit_events(session: AsyncSession, clinic_id: uuid.UUID, entity_types: tuple[str, ...]):
     query = select(AuditEvent).where(AuditEvent.clinic_id == clinic_id, AuditEvent.entity_type.in_(entity_types))
     return list(await session.scalars(query.order_by(AuditEvent.created_at, AuditEvent.id)))
+
+
+async def ai_runs(session: AsyncSession, clinic_id: uuid.UUID, session_id: uuid.UUID) -> list[AiRun]:
+    query = select(AiRun).where(AiRun.clinic_id == clinic_id, AiRun.session_id == session_id)
+    return list(await session.scalars(query.order_by(AiRun.created_at, AiRun.id)))

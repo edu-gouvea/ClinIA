@@ -51,7 +51,7 @@ async def test_migrations_create_schema_and_version(db_session):
     assert {"clinics", "calendar_entries", "messages", "audit_events"} <= names
     assert {"channel_messages", "assistant_entries", "ai_runs"} <= names
     assert {"appointments", "calendar_blocks"} <= names  # views
-    assert await db_session.scalar(text("SELECT version_num FROM public.alembic_version")) == "0003"
+    assert await db_session.scalar(text("SELECT version_num FROM public.alembic_version")) == "0004"
 
 
 async def test_models_match_database_columns(db_session):

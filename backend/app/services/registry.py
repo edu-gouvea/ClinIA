@@ -101,6 +101,7 @@ async def save_patient(ctx: ClinicContext, data: PatientInput, patient_id: uuid.
         ctx.session.add(patient)
     patient.name, patient.phone = name, phone
     patient.insurance, patient.administrative_notes = data.insurance.strip(), data.notes.strip()
+    patient.registration_pending = False
     ctx.audit("patient.save", "patient", patient.id, "Cadastro de paciente salvo.")
     await ctx.session.flush()
     return patient

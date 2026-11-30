@@ -107,3 +107,16 @@ async def add_snapshots(session: AsyncSession, rows: list[dict]) -> None:
     """Idempotente: duas cargas simultâneas do snapshot não colidem."""
     if rows:
         await session.execute(insert(AvailabilitySnapshot).values(rows).on_conflict_do_nothing())
+
+
+async def appointments_in_range(
+    session: AsyncSession, clinic_id: uuid.UUID, start: datetime, end: datetime
+) -> list[CalendarEntry]:
+    """Consultas de qualquer situação que começam em ``[start, end)``."""
+    query = select(CalendarEntry).where(
+        CalendarEntry.clinic_id == clinic_id,
+        CalendarEntry.kind == "appointment",
+        CalendarEntry.starts_at >= start,
+        CalendarEntry.starts_at < end,
+    )
+    return list(await session.scalars(query.order_by(CalendarEntry.starts_at, CalendarEntry.id)))
