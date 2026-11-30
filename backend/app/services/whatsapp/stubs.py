@@ -36,6 +36,4 @@ class EchoInboundHandler:
         if self._directory is not None:
             self._directory.ensure(msg.channel, msg.from_phone)
         text = f"Recebido: {msg.text}" if msg.type == "text" else UNSUPPORTED_MESSAGE_REPLY
-        await self._registry.send(
-            OutboundMessage(channel=msg.channel, to_phone=msg.from_phone, text=text, sender="ai")
-        )
+        await self._registry.send(OutboundMessage(channel=msg.channel, to_phone=msg.from_phone, text=text, sender="ai"))

@@ -149,9 +149,7 @@ class WhatsAppCloudGateway:
                 retry_reason = str(response.status_code)
 
             if attempt < self._max_attempts:
-                log_event(
-                    "send_retry", logging.WARNING, channel=self.channel, attempt=attempt, reason=retry_reason
-                )
+                log_event("send_retry", logging.WARNING, channel=self.channel, attempt=attempt, reason=retry_reason)
                 await self._sleep(self._backoff_seconds * 2 ** (attempt - 1))
         return result
 
