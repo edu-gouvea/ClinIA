@@ -257,3 +257,38 @@ Ver detalhes completos em [`docs/data-model.md § Decisões arquiteturais`](docs
 | D9 | Simulador usa número fictício E.164; `channel = simulator` |
 
 Restam 5 perguntas do lado do CRM (CQ1–CQ5) detalhadas em `docs/data-model.md`.
+
+---
+
+## Frente 2 — Banco de dados
+
+O esquema oficial é o `database/schema.sql` (integrante 5). A partir daqui **só o Alembic** evolui o banco; não aplique o `schema.sql` e o Alembic na mesma base.
+
+### Migrações
+
+| Revisão | Conteúdo |
+|---------|----------|
+| `0001` | Baseline: cópia fiel do `database/schema.sql` (16 tabelas, views `appointments`/`calendar_blocks`, exclusões GiST contra sobreposição, RLS por clínica, auditoria imutável). |
+| `0002` | Integração: papel `clinia_app` e seus privilégios; `clinics.slug` e `clinics.whatsapp_phone_number_id`; `users.job_title` e `users.last_login_at`; `messages.attempts`; `conversations.channel` e `conversations.contact_phone`; tabelas `channel_messages` (idempotência do webhook), `assistant_entries` (histórico do assistente interno) e `ai_runs` (auditoria das execuções da IA, sem texto de mensagem). |
+
+O DDL fica em SQL puro em `alembic/versions/sql/`, executado por `app/core/sql_migrations.py`. Os modelos (`app/models/tables.py`) só mapeiam colunas, por isso não se usa `--autogenerate`: uma nova revisão é um novo arquivo `.sql` mais o modelo correspondente. O teste `test_models_match_database_columns` acusa qualquer diferença entre modelos e banco.
+
+### Isolamento por clínica (RLS)
+
+`app.core.database.enter_clinic(session, clinic_id)` deve abrir toda transação que toca dados de clínica. Ela faz `SET LOCAL ROLE clinia_app` (sem DELETE em dados de negócio, sem UPDATE na auditoria, sem BYPASSRLS) e define `clinia.clinic_id`. Ambos valem só até o fim da transação, então não vazam pelo pool de conexões. Sem contexto de clínica, o RLS não devolve nenhuma linha.
+
+A conexão do proprietário (a de `DATABASE_URL`) só é usada onde a clínica ainda não é conhecida: login, roteamento do webhook, migrações e seed.
+
+### Seed de demonstração
+
+```bash
+make up && make migrate && make seed
+```
+
+Cria a Clínica Florescer do CRM (`src/lib/demo-data.ts`): 3 usuários, 24 pacientes, 4 profissionais, 65 dias de histórico de agenda e 12 futuros, 8 conversas e a base de conhecimento. Datas relativas ao dia em que o seed roda; IDs determinísticos; rodar de novo não duplica.
+
+Usuários: `marina@florescer.example` (admin), `rafael@florescer.example` e `beatriz@florescer.example` (atendentes). A senha vem de `SEED_PASSWORD` (padrão de desenvolvimento em `app/seed.py`); defina outra fora do ambiente local.
+
+### Testes
+
+Os testes de integração aplicam as migrações reais no banco de teste (`make up`), então RLS, exclusões e triggers são exercitados de verdade: `tests/integration/test_database.py`.

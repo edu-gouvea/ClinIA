@@ -56,6 +56,8 @@ COMMIT;
 
 Veja [modelo](../docs/banco/modelo-er.md), [dicionário](../docs/banco/dicionario-dados.md), [decisões](../docs/banco/decisoes-e-integracao.md), [testes](../docs/banco/testes.md) e [próximas tarefas](../docs/banco/entrega-integrante-5.md).
 
+> **Atualização (integração):** o backend já incorporou esta baseline na revisão `0001` do Alembic (`backend/alembic/versions/sql/0001_baseline.sql`). Para subir o banco use `make migrate` em `backend/`; evoluções entram como novas revisões.
+
 `schema.sql` é a versão inicial executável, não um gerenciador de migrations. Quando o backend Alembic existir, incorporar esta baseline em uma revisão transacional (sem os BEGIN/COMMIT externos), conferir o schema gerado e adotar apenas Alembic para evoluções. Não aplicar ambos na mesma base. Não foi criado um segundo backend ou ORM concorrente ao integrante 1.
 
 ## Parar e backup
