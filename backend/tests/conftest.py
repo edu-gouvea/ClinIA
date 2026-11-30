@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import (
 
 from alembic import command
 from app.core.config import Settings
-from app.core.database import get_db
+from app.core.database import get_db, leave_clinic
 from app.main import create_app
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -81,7 +81,9 @@ async def db_engine(test_settings: Settings):
 async def db_session(db_engine) -> AsyncGenerator[AsyncSession, None]:
     async with db_engine.connect() as conn:
         await conn.begin()
-        session_factory = async_sessionmaker(conn, expire_on_commit=False, autoflush=False)
+        session_factory = async_sessionmaker(
+            conn, expire_on_commit=False, autoflush=False, join_transaction_mode="create_savepoint"
+        )
         async with session_factory() as session:
             yield session
             await session.rollback()
@@ -96,6 +98,8 @@ async def client(  # noqa: E501
     app = create_app(test_settings)
 
     async def override_get_db():
+        # Cada requisição começa como uma conexão nova do pool: papel do proprietário, sem clínica.
+        await leave_clinic(db_session)
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db

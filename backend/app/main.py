@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes import auth, crm, simulator, whatsapp
+from app.api.routes import auth, crm, realtime, simulator, whatsapp
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.errors import register_error_handlers
@@ -72,6 +72,7 @@ def create_app(
 
     app.include_router(auth.router, prefix=API_PREFIX)
     app.include_router(crm.router, prefix=API_PREFIX)
+    app.include_router(realtime.router, prefix=API_PREFIX)
     app.include_router(whatsapp.router, prefix=API_PREFIX)
     if settings.simulator_active:
         app.include_router(simulator.router, prefix=API_PREFIX)

@@ -6,6 +6,7 @@ from datetime import date, datetime  # noqa: TC003
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.models import (
@@ -100,3 +101,9 @@ async def availability_history(session: AsyncSession, clinic_id: uuid.UUID) -> l
 async def last_snapshot_day(session: AsyncSession, clinic_id: uuid.UUID) -> date | None:
     query = select(AvailabilitySnapshot.day).where(AvailabilitySnapshot.clinic_id == clinic_id)
     return await session.scalar(query.order_by(AvailabilitySnapshot.day.desc()).limit(1))
+
+
+async def add_snapshots(session: AsyncSession, rows: list[dict]) -> None:
+    """Idempotente: duas cargas simultâneas do snapshot não colidem."""
+    if rows:
+        await session.execute(insert(AvailabilitySnapshot).values(rows).on_conflict_do_nothing())

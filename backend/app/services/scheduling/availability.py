@@ -9,7 +9,6 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
-from app.models import AvailabilitySnapshot, CalendarEntry, Professional
 from app.repositories import calendar as calendar_repo
 from app.repositories import catalog as catalog_repo
 from app.services.context import ClinicContext, format_time, js_weekday, minute_of
@@ -17,6 +16,8 @@ from app.services.context import ClinicContext, format_time, js_weekday, minute_
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable
+
+    from app.models import CalendarEntry, Professional
 
 Interval = tuple[int, int]
 SLOT_STEP = 30
@@ -63,7 +64,7 @@ class Schedule:
         self._clinic = clinic  # weekday -> [Interval]
         self._professional = professional  # (professional_id, weekday) -> [Interval]
         self._entries = entries
-        self._active = active
+        self.active = active
 
     @classmethod
     async def load(cls, ctx: ClinicContext, first: date, last: date) -> Schedule:
@@ -91,7 +92,7 @@ class Schedule:
         ]
 
     def availability(self, professional_id: uuid.UUID, day: date) -> list[Interval]:
-        if professional_id not in self._active:
+        if professional_id not in self.active:
             return []
         weekday = js_weekday(day)
         windows = [
@@ -151,7 +152,7 @@ async def free_slots(
     return schedule.free_slots(professional_id, day, duration, patient_id=patient_id, exclude=exclude)
 
 
-async def record_history(ctx: ClinicContext) -> None:
+async def record_history(ctx: ClinicContext, days: int = 30) -> None:
     """Grava a disponibilidade dos dias já encerrados que ainda não têm registro.
 
     Roda na carga do snapshot: congela a capacidade de ontem para trás com a escala vigente,
@@ -159,22 +160,24 @@ async def record_history(ctx: ClinicContext) -> None:
     """
     yesterday = ctx.today - timedelta(days=1)
     last = await calendar_repo.last_snapshot_day(ctx.session, ctx.clinic_id)
-    first = (last + timedelta(days=1)) if last else yesterday
-    first = max(first, yesterday - timedelta(days=30))
+    first = max(
+        (last + timedelta(days=1)) if last else yesterday - timedelta(days=days), yesterday - timedelta(days=days)
+    )
     if first > yesterday:
         return
     schedule = await Schedule.load(ctx, first, yesterday)
+    rows = []
     day = first
     while day <= yesterday:
-        for professional_id in schedule._active:
+        for professional_id in schedule.active:
             intervals = schedule.availability(professional_id, day)
-            ctx.session.add(
-                AvailabilitySnapshot(
-                    clinic_id=ctx.clinic_id,
-                    professional_id=professional_id,
-                    day=day,
-                    intervals=[{"start": format_time(a), "end": format_time(b)} for a, b in intervals],
-                )
+            rows.append(
+                {
+                    "clinic_id": ctx.clinic_id,
+                    "professional_id": professional_id,
+                    "day": day,
+                    "intervals": [{"start": format_time(a), "end": format_time(b)} for a, b in intervals],
+                }
             )
         day += timedelta(days=1)
-    await ctx.session.flush()
+    await calendar_repo.add_snapshots(ctx.session, rows)

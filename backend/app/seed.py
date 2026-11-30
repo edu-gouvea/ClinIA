@@ -388,10 +388,10 @@ async def seed_demo(
                 assignee_id=stable_id(handler) if claimed else None,
             )
             audit(None, moment(2), "conversation.request", "conversation", conversation.id,
-                  description=f"Encaminhamento: {reason}.", session_id=str(chat.id))  # fmt: skip
+                  description=f"Encaminhamento: {reason}.", sessionId=str(chat.id))  # fmt: skip
         if claimed:
             audit(handler, moment(5), "conversation.claim", "conversation", conversation.id,
-                  description="Conversa assumida pela recepção.", session_id=str(chat.id))  # fmt: skip
+                  description="Conversa assumida pela recepção.", sessionId=str(chat.id))  # fmt: skip
             say("human", "humano", "Bom dia! Sou da recepção e vou ajudar você com essa solicitação.", 7, handler)
         say("m3", "paciente", last_text, 10)
         if status == "ia":
@@ -404,7 +404,14 @@ async def seed_demo(
         if closed:
             say("ended", "evento", "Atendimento encerrado pela recepção.", 13)
             audit(handler, moment(13), "conversation.close", "conversation", conversation.id,
-                  description="Atendimento encerrado. Histórico preservado.", session_id=str(chat.id))  # fmt: skip
+                  description="Atendimento encerrado. Histórico preservado.", sessionId=str(chat.id))  # fmt: skip
 
     await session.flush()
+
+    # Capacidade dos dias já encerrados, congelada com a escala atual (indicadores estáveis).
+    from app.services.context import ClinicContext
+    from app.services.scheduling.availability import record_history
+
+    clinic = await session.get(Clinic, clinic_id)
+    await record_history(ClinicContext(session=session, clinic=clinic, now=now.astimezone(UTC)), days=65)
     return clinic_id
