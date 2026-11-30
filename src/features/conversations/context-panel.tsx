@@ -1,4 +1,5 @@
 'use client';
+import { isDemo } from '@/lib/data/mode';
 
 import Link from 'next/link';
 import { ArrowRight, ArrowUp, ArrowUpRight, Sparkles, User, X } from 'lucide-react';
@@ -65,6 +66,7 @@ function PatientTab({ state, conversation }: Props) {
 }
 
 function AssistantTab({ state, conversation, exchanges, onAsk, onClear, selectedSlot, onSelectSlot, canInsert, insertBlocked, onInsert }: Props) {
+  const simulated = isDemo;
   const [question, setQuestion] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -110,7 +112,7 @@ function AssistantTab({ state, conversation, exchanges, onAsk, onClear, selected
       <label className="sr-only" htmlFor={`assistant-input-${conversation.id}`}>Pergunte sobre esta conversa</label>
       <div className="assistant-input"><input ref={input} id={`assistant-input-${conversation.id}`} placeholder="Pergunte sobre esta conversa…" value={question} onChange={event => setQuestion(event.target.value)} maxLength={300} />
         <button type="submit" className="btn btn-icon assistant-ask" aria-label="Perguntar" disabled={!question.trim()}><ArrowUp size={16} /></button></div>
-      <p>Respostas simuladas · o assistente não envia mensagens sozinho</p>
+      <p>{simulated ? 'Respostas simuladas · o' : 'O'} assistente não envia mensagens sozinho</p>
     </form>
   </div>;
 }

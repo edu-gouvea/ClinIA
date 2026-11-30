@@ -30,7 +30,7 @@ function subscribeMode(notify: () => void) {
 }
 
 export function Conversations() {
-  const { state, act } = useDemo();
+  const { state, act, mode: dataMode, ask: askServer } = useDemo();
   const router = useRouter();
   const params = useSearchParams();
   const mode = useSyncExternalStore(subscribeMode, modeSnapshot, serverMode);
@@ -157,8 +157,14 @@ export function Conversations() {
 
   function ask(question: string) {
     if (!selected) return;
-    const exchange: Exchange = { id: crypto.randomUUID(), question, answer: answerConversationQuestion(state, selected.id, question) };
-    setChats(current => ({ ...current, [selected.id]: [...(current[selected.id] ?? []), exchange] }));
+    const conversationId = selected.id;
+    const add = (answer: Exchange['answer']) => setChats(current => ({ ...current, [conversationId]: [...(current[conversationId] ?? []), { id: crypto.randomUUID(), question, answer }] }));
+    if (!askServer) { add(answerConversationQuestion(state, conversationId, question)); return; }
+    // Real assistant: it reads this conversation on the server and may return a draft; it never sends.
+    void askServer({ question, context: 'Conversas', conversationId }).then(({ entry, proposals }) => {
+      const draft = proposals.find(proposal => proposal.type === 'draft');
+      add({ intent: draft ? 'draft' : 'fallback', text: entry.answer, links: entry.links, ...(draft && draft.type === 'draft' ? { draft: { text: draft.text, sources: [] } } : {}) });
+    }).catch((cause: unknown) => add({ intent: 'fallback', text: cause instanceof Error ? cause.message : 'O assistente não respondeu. Tente novamente.' }));
   }
   /** Puts the draft in the composer (after a blank line when there is text) and never sends. */
   function insertDraft(text: string) {
@@ -206,8 +212,8 @@ export function Conversations() {
             { label: 'Encerrar atendimento', icon: <Check size={16} aria-hidden="true" />, disabled: !owned || busy, onSelect: () => setCloseDialog(true) },
             { label: 'Ver cadastro do paciente', icon: <UserRound size={16} aria-hidden="true" />, onSelect: () => router.push(`/gestao/pacientes?id=${patient.id}&context=${selected.id}`) },
             { separator: true, label: 'Ferramentas da demonstração' },
-            { label: 'Simular mensagem recebida', icon: <MessageCircle size={16} aria-hidden="true" />, onSelect: () => setSimulationDialog(true) },
-            { label: 'Simular falha no próximo envio', icon: <TriangleAlert size={16} aria-hidden="true" />, disabled: !owned || failNextMessage, onSelect: () => { setFailNextMessage(true); setNotice('O próximo envio terá uma falha simulada para testar a nova tentativa.'); } },
+            ...(dataMode === 'demo' ? [{ label: 'Simular mensagem recebida', icon: <MessageCircle size={16} aria-hidden="true" />, onSelect: () => setSimulationDialog(true) }] : []),
+            ...(dataMode === 'demo' ? [{ label: 'Simular falha no próximo envio', icon: <TriangleAlert size={16} aria-hidden="true" />, disabled: !owned || failNextMessage, onSelect: () => { setFailNextMessage(true); setNotice('O próximo envio terá uma falha simulada para testar a nova tentativa.'); } }] : []),
           ]} />
           <button ref={panelButton} type="button" className="btn btn-ghost btn-icon" aria-label="Painel do paciente e assistente" title="Painel do paciente e assistente" aria-pressed={panelOpen} onClick={() => setPanelChoice(!panelOpen)}><PanelRight size={18} /></button>
         </div>
