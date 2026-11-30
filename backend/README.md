@@ -2,6 +2,21 @@
 
 ---
 
+## Frente 6 — Front ligado à API
+
+O front (raiz do repositório) passou a usar esta API por padrão; o modo demonstração fica atrás de
+`NEXT_PUBLIC_DATA_SOURCE=demo`. Detalhes no `README.md` da raiz e em `docs/INTEGRACAO.md`.
+
+- Login, renovação de token e saída; "Ver como" e ferramentas da demonstração só no modo demo.
+- Cada comando das telas chama a sua rota e recarrega `GET /snapshot`.
+- `WS /ws/events` atualiza Conversas, Agenda e Início sem recarregar a página.
+- Assistente global e da conversa chamam `POST /assistant`; propostas só valem após confirmação.
+- Página `/simulador` usa `POST` e `GET /simulator/messages`.
+- Correção no backend: os ids externos do simulador agora são únicos entre execuções
+  (`sim-<execução>-<n>`); antes, reiniciar a API fazia a gravação da resposta falhar.
+
+---
+
 ## Frente 5 — Canal ligado às conversas
 
 O WhatsApp e o simulador deixaram de responder com eco: passam pelas conversas reais e pelo agente de IA.

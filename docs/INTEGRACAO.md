@@ -4,23 +4,31 @@ O que o front-end espera da API e onde trocar a demonstração pelo serviço rea
 
 ## Ponto de troca: `DataSource`
 
-As telas leem e alteram dados por um único objeto, a interface `DataSource` (`src/lib/data/data-source.ts`). O `DemoProvider` recebe a implementação por propriedade; hoje é `localDemoSource` (`src/lib/demo/local-source.ts`).
+As telas leem e alteram dados por um único objeto, a interface `DataSource` (`src/lib/data/data-source.ts`). O `DemoProvider` recebe a implementação por propriedade.
 
 ```ts
 interface DataSource {
   load(): Promise<{ state: DemoState; warning?: string }>;
   execute(state: DemoState, command: Command): Promise<DemoState>;
+  refresh?(): Promise<DemoState>;                       // só API
+  subscribe?(onChange: () => void): () => void;         // só API
+  askAssistant?(state, input): Promise<AssistantAnswer>; // só API
   reset?(): Promise<DemoState>;                         // só demonstração
   switchUser?(state: DemoState, userId: string): Promise<DemoState>; // só demonstração
 }
 ```
 
-Para integrar, escreva um `HttpDataSource` que:
-1. em `load`, busca o snapshot inicial da clínica do usuário autenticado;
-2. em `execute`, envia o comando, devolve o estado resultante do servidor (nunca um palpite otimista) e, em caso de erro, rejeita com `commandErrorFrom(body)`;
-3. não implementa `reset` nem `switchUser` (a identidade vem do login).
+A fonte é escolhida em `src/lib/data/mode.ts`: `httpSource` (`src/lib/http/http-source.ts`) por padrão e `localDemoSource` com `NEXT_PUBLIC_DATA_SOURCE=demo`.
 
-O provider já serializa os comandos de um cliente e trata `field: 'storage'` como falha global.
+O `httpSource`:
+1. em `load`, busca `GET /snapshot` da clínica do usuário autenticado;
+2. em `execute`, chama a rota do comando (`requestFor`) e devolve um novo `GET /snapshot`, nunca um palpite otimista;
+3. não implementa `reset` nem `switchUser` (a identidade vem do login);
+4. implementa três capacidades opcionais da interface: `refresh` (novo snapshot), `subscribe` (WebSocket `/ws/events`, autenticado na primeira mensagem, com reconexão) e `askAssistant` (`POST /assistant`, que devolve a resposta e as propostas).
+
+O cliente `src/lib/http/api-client.ts` guarda os tokens no `localStorage` (`clinia.auth.v1`), renova o token de acesso uma vez ao receber 401 e, se a renovação for recusada, encerra a sessão e a tela de login aparece. O corpo de erro da API, `{"error":{"code","message","details":{"field"}}}`, é convertido em `CommandError` por `errorFromApi`.
+
+O provider serializa os comandos, recarrega o snapshot a cada aviso do WebSocket e a cada 60 s, e trata `field: 'storage'` como falha global. Propostas do assistente (remarcação, rascunho) só são executadas quando a pessoa confirma na tela.
 
 **Limite atual.** As telas ainda recebem o snapshot inteiro e calculam filtros e indicadores no cliente. Isso funciona para uma clínica pequena; para volumes reais, as funções puras de `src/lib/*-presentation.ts`, `metrics.ts`, `management-analysis.ts`, `service-analysis.ts` e `attendance-metrics.ts` são os candidatos naturais a read-models da API (mesma entrada e saída, executadas no servidor). Esse é o próximo passo, tela a tela.
 

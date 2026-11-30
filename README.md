@@ -2,7 +2,7 @@
 
 Projeto da disciplina de Engenharia de Software — Professor Glêdson.
 
-CRM administrativo para recepção e gestão de clínicas, com atendimento por IA no WhatsApp. Aplicação navegável em Next.js, React e TypeScript, com CSS próprio baseado em tokens. Todos os dados são fictícios; não é necessário configurar backend, banco de dados ou chaves de API.
+CRM administrativo para recepção e gestão de clínicas, com atendimento por IA no WhatsApp. Front em Next.js, React e TypeScript, com CSS próprio baseado em tokens, ligado à API em FastAPI ([backend/](backend/README.md)). Há também um modo demonstração, com dados fictícios, que roda sem backend, banco ou chaves de API.
 
 O ClinIA é administrativo, não é prontuário: não guarda texto clínico. As decisões de produto e arquitetura estão em [docs/DECISOES.md](docs/DECISOES.md).
 
@@ -16,6 +16,22 @@ npm run dev
 ```
 
 Na raiz do repositório. Abra **http://localhost:3000/inicio**. Mantenha o terminal aberto; `Ctrl+C` encerra o servidor.
+
+### Fonte de dados
+
+O front lê duas variáveis (modelo em `.env.example`; copie para `.env.local`):
+
+| Variável | Valor | Efeito |
+|---|---|---|
+| `NEXT_PUBLIC_DATA_SOURCE` | vazio (padrão) | Modo real: login, dados da API, IA e tempo real do servidor. |
+| `NEXT_PUBLIC_DATA_SOURCE` | `demo` | Modo demonstração: dados fictícios no navegador, sem backend. |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000/api/v1` (padrão) | Endereço da API, com o prefixo `/api/v1`. O WebSocket usa o mesmo endereço. |
+
+As variáveis são lidas na compilação: depois de trocá-las, reinicie `npm run dev` ou refaça `npm run build`.
+
+**Modo real.** Suba a API antes (`backend/README.md`: banco, `make migrate`, `make seed`, `make dev`) e entre com um usuário do seed, por exemplo `rafael@florescer.example` (senha de desenvolvimento em `backend/app/seed.py`). A origem do front precisa estar em `CORS_ORIGINS` do backend (padrão `http://localhost:3000`). A página **Simulador** envia mensagens como paciente pelo mesmo caminho do WhatsApp; a conversa aparece em Conversas sem recarregar. Sem chave do Gemini, a IA encaminha o paciente à recepção e o assistente interno responde que está indisponível.
+
+**Modo demonstração.** `NEXT_PUBLIC_DATA_SOURCE=demo npm run dev`. As seções abaixo sobre dados locais, relógio fixo, "Ver como" e ferramentas da demonstração valem só para este modo. Os testes de navegador (`npm run test:e2e`) usam este modo.
 
 Se a porta 3000 estiver ocupada:
 
