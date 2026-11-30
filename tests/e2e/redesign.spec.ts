@@ -146,8 +146,9 @@ test('barra lateral fixa em todas as páginas: sem rolagem própria e parada ao 
       await open(page, route);
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       const rail = await page.getByRole('navigation', { name: 'Navegação principal' }).evaluate(nav => ({
-        // Rounded: scrolling to a fractional bottom can leave a sub-pixel offset.
-        top: Math.round(Math.abs(nav.getBoundingClientRect().top)), overflow: getComputedStyle(nav).overflowY, hidden: nav.scrollHeight - nav.clientHeight,
+        // Floored: when the page height is fractional, scrolling to the bottom leaves the
+        // sticky rail up to half a pixel above the viewport (Math.round would turn 0.5 into 1).
+        top: Math.floor(Math.abs(nav.getBoundingClientRect().top)), overflow: getComputedStyle(nav).overflowY, hidden: nav.scrollHeight - nav.clientHeight,
       }));
       expect(rail, `${route} ${width}×${height}`).toEqual({ top: 0, overflow: 'hidden', hidden: 0 });
       await expect(page.getByRole('button', { name: 'Abrir perfil de Marina Costa', exact: true })).toBeInViewport();
