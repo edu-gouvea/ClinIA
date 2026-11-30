@@ -54,7 +54,9 @@ Todas as rotas abaixo, exceto login e refresh, exigem `Authorization: Bearer <ac
 | `conversation.send` | `POST /conversations/{id}/messages` — `text`, `messageId` (idempotência) | responsável |
 
 `conversation.receive`, `conversation.ai_reply` e `conversation.delivery` não são rotas do CRM: são chamados no
-servidor pelo canal (WhatsApp/simulador) e pelo agente de IA (`app/services/conversations/service.py`).
+servidor pelo canal (WhatsApp/simulador) e pelo agente de IA (`app/services/conversations/channel.py`).
+`conversation.send` responde com `delivery: "pendente"`; o envio pelo canal acontece logo após o commit e o
+resultado (`enviada` ou `falha`) chega pelo WebSocket (tópico `conversation`) e no próximo `GET /snapshot`.
 `assistant.add` é `POST /assistant` — corpo `question`, `context?`, `period?`, `conversationId?`; resposta
 `{"entry": AssistantEntry, "proposals": [...]}`. Cada proposta é `{"type": "reschedule", appointmentId, patientId,
 professionalId, specialty, date, start, duration, status}` (o CRM envia `PUT /appointments/{id}` se a pessoa

@@ -3,6 +3,11 @@
 > Frente: **WhatsApp / Integrações** · Código: `backend/app/services/whatsapp/`, `backend/app/schemas/channel.py`, `backend/app/api/routes/{whatsapp,simulator}.py`
 > Requisitos atendidos: RF05, RF06, RF13/RF15, RF16, RNF01, RNF02, RNF07, RNF08
 
+> **Estado atual:** a integração já está feita. `create_app` liga o canal ao `ChannelBridge`
+> (`backend/app/services/conversations/channel.py`), que grava a conversa, aciona o agente de IA e envia a resposta;
+> o estado do canal fica no PostgreSQL (`SqlChannelMessageStore`). Os stubs citados abaixo só são usados nos testes
+> do módulo isolado. Detalhes: `backend/README.md`, seção "Frente 5".
+
 Este documento é o que as outras frentes precisam saber para conversar com o módulo de WhatsApp.
 A regra principal: **para o restante do backend, a origem da mensagem não importa.**
 
