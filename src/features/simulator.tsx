@@ -15,35 +15,36 @@ export function Simulator() {
   const [phone, setPhone] = useState('5581999990001');
   const [name, setName] = useState('');
   const [text, setText] = useState('');
-  const [bubbles, setBubbles] = useState<Bubble[]>([]);
+  // One thread per number: a different number is a different patient.
+  const [threads, setThreads] = useState<Record<string, Bubble[]>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const after = useRef(0);
+  const after = useRef<Record<string, number>>({});
   const end = useRef<HTMLDivElement>(null);
   const digits = onlyDigits(phone);
   const valid = digits.length >= 8 && digits.length <= 15;
+  const bubbles = threads[digits] ?? [];
+  const add = (key: string, items: Bubble[]) => setThreads(current => ({ ...current, [key]: [...(current[key] ?? []), ...items] }));
 
-  // A different number is a different patient: start a clean thread and read its replies.
+  // Reads the clinic's replies to the current number.
   useEffect(() => {
     if (isDemo || !valid) return;
     let active = true;
-    after.current = 0;
-    setBubbles([]);
     const poll = async () => {
       try {
-        const response = await fetch(`${apiBaseUrl}/simulator/messages?phone=${digits}&after=${after.current}`, { cache: 'no-store' });
+        const response = await fetch(`${apiBaseUrl}/simulator/messages?phone=${digits}&after=${after.current[digits] ?? 0}`, { cache: 'no-store' });
         if (!response.ok || !active) return;
         const { messages } = await response.json() as { messages: Reply[] };
         if (!active || messages.length === 0) return;
-        after.current = Math.max(after.current, ...messages.map(message => message.id));
-        setBubbles(current => [...current, ...messages.map(message => ({ key: `r${message.id}`, from: 'clinic' as const, text: message.text, sender: message.sender }))]);
+        after.current[digits] = Math.max(after.current[digits] ?? 0, ...messages.map(message => message.id));
+        add(digits, messages.map(message => ({ key: `r${message.id}`, from: 'clinic' as const, text: message.text, sender: message.sender })));
       } catch { /* the next poll tries again */ }
     };
     void poll();
     const timer = setInterval(poll, POLL_MS);
     return () => { active = false; clearInterval(timer); };
   }, [digits, valid]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [bubbles]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [bubbles.length]);
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -53,7 +54,7 @@ export function Simulator() {
     try {
       const response = await fetch(`${apiBaseUrl}/simulator/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone: digits, text: body, ...(name.trim() ? { name: name.trim() } : {}) }) });
       if (!response.ok) throw new Error(response.status === 404 ? 'O simulador está desligado no servidor.' : 'O servidor não aceitou a mensagem.');
-      setBubbles(current => [...current, { key: crypto.randomUUID(), from: 'patient', text: body }]);
+      add(digits, [{ key: crypto.randomUUID(), from: 'patient', text: body }]);
       setText('');
     } catch (cause) {
       setError(cause instanceof TypeError ? 'Não foi possível falar com o servidor.' : cause instanceof Error ? cause.message : 'Não foi possível enviar.');
