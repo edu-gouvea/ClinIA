@@ -34,6 +34,7 @@ class ClinicContext:
     changed: set[str] = field(default_factory=set)
     #: Efeitos a executar depois do commit (ex.: enviar pelo WhatsApp).
     after_commit: list[Any] = field(default_factory=list)
+    _ticks: int = 0
 
     @property
     def clinic_id(self) -> uuid.UUID:
@@ -50,6 +51,11 @@ class ClinicContext:
     @property
     def today(self) -> date:
         return self.now.astimezone(self.tz).date()
+
+    def tick(self) -> datetime:
+        """Instante único e crescente dentro da operação: mantém a ordem das mensagens gravadas juntas."""
+        self._ticks += 1
+        return self.now + timedelta(microseconds=self._ticks)
 
     def require(self, permission: str) -> None:
         if self.actor is None or permission not in PERMISSIONS.get(self.actor.role, set()):

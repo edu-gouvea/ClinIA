@@ -87,7 +87,7 @@ def _record(
     ctx.session.add(
         AiRun(
             clinic_id=ctx.clinic_id,
-            created_at=ctx.now,
+            created_at=ctx.tick(),
             agent=agent,
             session_id=session_id,
             user_id=ctx.actor_id,

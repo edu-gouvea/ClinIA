@@ -40,7 +40,7 @@ def _message(ctx: ClinicContext, session_id: uuid.UUID, author: str, body: str, 
     message = Message(
         clinic_id=ctx.clinic_id,
         id=uuid.uuid4(),
-        created_at=ctx.now,
+        created_at=ctx.tick(),
         session_id=session_id,
         author=author,
         body=body,
