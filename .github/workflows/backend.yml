@@ -43,14 +43,13 @@ jobs:
         with:
           version: "latest"
 
-      - name: Set up Python 3.12
-        run: uv python install 3.12
-
       - name: Install dependencies
-        run: uv pip install --system -e ".[dev]"
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
 
       - name: Lint
-        run: uv run ruff check .
+        run: .venv/bin/ruff check .
 
       - name: Test
         env:
@@ -59,4 +58,4 @@ jobs:
           TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5433/clinia_test
           JWT_SECRET: ci-test-secret
           LOG_LEVEL: WARNING
-        run: uv run pytest -v --tb=short -m ""
+        run: .venv/bin/pytest -v --tb=short -m ""
