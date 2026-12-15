@@ -1,6 +1,6 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { Activity } from 'lucide-react';
+import { BrandLogo } from './brand-logo';
 import { signIn } from '@/lib/http/api-client';
 import { Button, Spinner } from './ui';
 
@@ -20,7 +20,7 @@ export function LoginScreen() {
   }
   return <main className="login-page">
     <form className="login-card" onSubmit={submit} noValidate aria-labelledby="login-title">
-      <div className="login-brand"><span className="brand-mark" aria-hidden="true"><Activity size={16} strokeWidth={2.4} /></span><span className="brand-wordmark" aria-hidden="true">clinia<span className="brand-dot">.</span></span></div>
+      <div className="login-brand"><BrandLogo /></div>
       <h1 id="login-title">Entrar no ClinIA</h1>
       <p className="muted">Use o e-mail e a senha da sua clínica.</p>
       <label className="field"><span>E-mail</span><input className="input" type="email" name="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} autoFocus required /></label>

@@ -18,22 +18,37 @@
   color: var(--ink);
 }
 .brand-mark {
-  display: grid;
+  display: none;
   place-items: center;
   width: 26px;
   height: 26px;
   border-radius: var(--radius-sm);
-  background: var(--green);
-  color: var(--on-green);
+  background: var(--brand-teal);
+  color: #fff;
   flex-shrink: 0;
 }
+.sidebar-logo, .login-brand { --brand-navy: #16304f; --brand-teal: #12a594; }
+:root[data-theme="dark"] .sidebar-logo, :root[data-theme="dark"] .login-brand { --brand-navy: var(--ink); --brand-teal: #2cc4b2; }
 .brand-wordmark {
-  font-size: 19px;
-  line-height: 24px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: -0.01em;
 }
-.brand-dot { color: var(--green); }
+.brand-clin { color: var(--brand-navy); }
+.brand-ia { color: var(--brand-teal); }
+.brand-i { position: relative; }
+.brand-i::before {
+  content: '+';
+  position: absolute;
+  left: 50%;
+  top: -0.42em;
+  transform: translateX(-50%);
+  color: var(--brand-teal);
+  font-size: 0.62em;
+  font-weight: 800;
+  line-height: 1;
+}
 
 /* Sidebar */
 .sidebar {
@@ -272,6 +287,7 @@
   }
   .sidebar:not(.sidebar-drawer) .sidebar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .sidebar:not(.sidebar-drawer) .brand-wordmark { display: none; }
+  .sidebar:not(.sidebar-drawer) .brand-mark { display: grid; }
   .sidebar:not(.sidebar-drawer) .sidebar-logo,
   .sidebar:not(.sidebar-drawer) .sidebar-clinic { padding: 0; justify-content: center; }
   .sidebar:not(.sidebar-drawer) .sidebar-item { position: relative; justify-content: center; width: 40px; padding: 0; }
@@ -294,6 +310,7 @@
   }
   .app-frame-rail .sidebar:not(.sidebar-drawer) .sidebar-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .app-frame-rail .sidebar:not(.sidebar-drawer) .brand-wordmark { display: none; }
+  .app-frame-rail .sidebar:not(.sidebar-drawer) .brand-mark { display: grid; }
   .app-frame-rail .sidebar:not(.sidebar-drawer) .sidebar-logo,
   .app-frame-rail .sidebar:not(.sidebar-drawer) .sidebar-clinic { padding: 0; justify-content: center; }
   .app-frame-rail .sidebar:not(.sidebar-drawer) .sidebar-item { position: relative; justify-content: center; width: 40px; padding: 0; }

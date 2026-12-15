@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Activity, ArrowUpRight, CalendarDays, ChartColumn, FlaskConical, House, LogOut, Menu, MessageCircle, Settings, Smartphone, Sparkles, Users, UsersRound, X, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ChartColumn, FlaskConical, House, LogOut, Menu, MessageCircle, Settings, Smartphone, Sparkles, Users, UsersRound, X, type LucideIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useDemo } from './demo-provider';
 import { AssistantProvider, useAssistant } from './assistant-provider';
@@ -9,6 +9,7 @@ import { Avatar, Button, Drawer, EmptyState, Modal, Spinner } from './ui';
 import { can, currentUser, routePermissions } from '@/lib/permissions';
 import { formatDate } from '@/lib/date';
 import { ThemeToggle } from './theme-toggle';
+import { BrandLogo } from './brand-logo';
 
 type NavItem = { href: string; label: string; icon: LucideIcon; match: (path: string) => boolean };
 const primaryItems: NavItem[] = [
@@ -25,8 +26,7 @@ const managementItems: NavItem[] = [
 
 function Logo() {
   return <Link href="/inicio" className="sidebar-logo" aria-label="ClinIA — início" title="ClinIA — início">
-    <span className="brand-mark" aria-hidden="true"><Activity size={16} strokeWidth={2.4} /></span>
-    <span className="brand-wordmark" aria-hidden="true">clinia<span className="brand-dot">.</span></span>
+    <BrandLogo />
   </Link>;
 }
 
