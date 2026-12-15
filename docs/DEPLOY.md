@@ -73,5 +73,7 @@ O WebSocket usa o mesmo endereço da API (`wss://<api>/api/v1/ws/events`); o Rai
 
 ## Limites conhecidos
 
+- Chave gratuita do Gemini: 15 pedidos por minuto por modelo. Cada mensagem de paciente usa de 2 a 4 pedidos. Ao bater o limite, a API espera e tenta de novo (até 2 vezes, 15 s cada); se ainda falhar, o paciente é encaminhado à recepção. Para uso real, ative o faturamento no projeto do Google.
+
 - Uma instância da API: os avisos em tempo real e a fila do simulador ficam em memória. Com mais de uma réplica, seria preciso um barramento compartilhado.
 - Fora da janela de 24h do WhatsApp, a mensagem do atendente falha; modelos de mensagem da Meta não foram implementados.

@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from app.core.errors import NotFoundError, ServiceUnavailableError, ValidationError
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-WEEKDAYS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 FALLBACK_REPLY = (
     "Não consegui concluir seu atendimento por aqui. Vou passar a conversa para a nossa recepção, "
     "que responde assim que possível."
@@ -105,7 +105,15 @@ def _record(
 
 def _clock(ctx: ClinicContext) -> str:
     local = ctx.local(ctx.now)
-    return f"Hoje é {WEEKDAYS[local.weekday()]}, {local:%Y-%m-%d}, {local:%H:%M} (fuso {ctx.clinic.timezone})."
+    today = local.date()
+    days = ", ".join(
+        f"{ai_tools.weekday_name(day)} {day:%d/%m}" for day in (today + timedelta(days=n) for n in range(1, 15))
+    )
+    return (
+        f"Hoje é {ai_tools.weekday_name(today)}, {today:%Y-%m-%d}, {local:%H:%M} (fuso {ctx.clinic.timezone}).\n"
+        f"Próximos dias: {days}.\n"
+        'Use sempre o dia da semana deste calendário ou do campo "weekday" das ferramentas; nunca calcule.'
+    )
 
 
 def _facts(facts: dict[str, Any]) -> str:

@@ -2,6 +2,15 @@
 
 ---
 
+## Ajustes do primeiro teste com o Gemini real
+
+- Dia da semana informado pelo servidor: campo `weekday` nos horários e consultas das ferramentas e
+  calendário dos próximos 14 dias no prompt. O modelo errava o dia ao calcular sozinho.
+- `GeminiProvider` espera e repete em 429/500/503 (até 2 vezes, respeitando `retryDelay`, teto de 15 s).
+- `JWT_SECRET` é `SecretStr` e não aparece no `repr` da configuração.
+
+---
+
 ## Frente 8 — Execução local sem Docker e preparação para publicar
 
 - Guia único de execução local sem Docker no `README.md` da raiz; Docker segue opcional (`make up`).

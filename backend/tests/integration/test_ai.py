@@ -1,7 +1,7 @@
 """Agentes de IA com provedor roteirizado: o modelo é falso, as ferramentas e o banco são reais."""
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -341,6 +341,9 @@ async def test_assistant_proposes_but_never_changes(staff):
         patient_id=entry.patient_id, exclude=entry.id,
     )  # fmt: skip
     option = free["options"][0]
+    # O dia da semana vem do servidor: o modelo não calcula calendário.
+    assert option["weekday"] == tools.weekday_name(date.fromisoformat(option["date"]))
+    assert described["weekday"] == tools.weekday_name(date.fromisoformat(described["date"]))
     waiting = await staff.session.scalar(select(Conversation).where(Conversation.status == "aguardando"))
     provider = ScriptedProvider(
         [
@@ -446,12 +449,43 @@ async def test_gemini_provider_http():
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "Olá!"}]}}]})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    provider = GeminiProvider("chave", "gemini-2.5-flash", "https://exemplo.test/", 5, client)
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    provider = GeminiProvider("chave", "gemini-2.5-flash", "https://exemplo.test/", 5, client, sleep=sleep)
     response = await provider.generate("regras", [Turn("user", "Oi")], TOOLS)
     assert response.text == "Olá!" and seen["key"] == "chave"
     assert seen["url"] == "https://exemplo.test/v1beta/models/gemini-2.5-flash:generateContent"
     with pytest.raises(LLMError, match="HTTP 429"):
         await provider.generate("regras", [Turn("user", "falha")], [])
+    assert waits == [2.0, 4.0]  # duas novas tentativas antes de desistir
     with pytest.raises(LLMError):
         GeminiProvider("", "m", "https://exemplo.test", 5)
+    await provider.aclose()
+
+
+async def test_gemini_provider_waits_and_retries_on_rate_limit():
+    """Limite por minuto (429) ou sobrecarga (503): espera o que o Gemini pedir, com teto, e tenta de novo."""
+    answers = [
+        httpx.Response(429, json={"error": {"details": [{"@type": "RetryInfo", "retryDelay": "13s"}]}}),
+        httpx.Response(503, json={"error": {"details": [{"@type": "RetryInfo", "retryDelay": "90s"}]}}),
+        httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "Olá!"}]}}]}),
+    ]
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: answers.pop(0)))
+    provider = GeminiProvider("chave", "m", "https://exemplo.test", 5, client, sleep=sleep)
+    assert (await provider.generate("regras", [Turn("user", "Oi")], [])).text == "Olá!"
+    assert waits == [13.0, 15.0]
+
+    # Erro que não é passageiro não é repetido.
+    answers.append(httpx.Response(400, json={"error": {}}))
+    with pytest.raises(LLMError, match="HTTP 400"):
+        await provider.generate("regras", [Turn("user", "Oi")], [])
+    assert len(waits) == 2
     await provider.aclose()

@@ -7,6 +7,7 @@ das mensagens em log.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -15,6 +16,8 @@ import httpx
 from app.core.logging import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from app.core.config import Settings
 
 logger = get_logger(__name__)
@@ -132,11 +135,32 @@ def parse_gemini(body: dict[str, Any]) -> LLMResponse:
     return response
 
 
+RETRY_STATUS = {429, 500, 503}
+RETRY_ATTEMPTS = 2
+RETRY_MAX_WAIT_SECONDS = 15.0
+
+
+def _retry_delay(response: httpx.Response) -> float | None:
+    """Espera sugerida pelo Gemini (``RetryInfo.retryDelay``, ex.: "13s"), se houver."""
+    try:
+        details = response.json()["error"].get("details", [])
+        delay = next(item["retryDelay"] for item in details if "retryDelay" in item)
+        return float(str(delay).rstrip("s"))
+    except (ValueError, KeyError, TypeError, StopIteration, AttributeError):
+        return None
+
+
 class GeminiProvider:
     name = "gemini"
 
     def __init__(
-        self, api_key: str, model: str, base_url: str, timeout: float, client: httpx.AsyncClient | None = None
+        self,
+        api_key: str,
+        model: str,
+        base_url: str,
+        timeout: float,
+        client: httpx.AsyncClient | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
         if not api_key:
             raise LLMError("GEMINI_API_KEY não configurada")
@@ -144,18 +168,23 @@ class GeminiProvider:
         self._key = api_key
         self._url = f"{base_url.rstrip('/')}/v1beta/models/{model}:generateContent"
         self._client = client or httpx.AsyncClient(timeout=timeout)
+        self._sleep = sleep
 
     async def generate(self, system: str, turns: list[Turn], tools: list[Tool]) -> LLMResponse:
-        try:
-            response = await self._client.post(
-                self._url, json=gemini_payload(system, turns, tools), headers={"x-goog-api-key": self._key}
-            )
-        except httpx.HTTPError as exc:
-            raise LLMError(f"falha de rede: {type(exc).__name__}") from exc
-        if response.status_code != 200:
+        payload = gemini_payload(system, turns, tools)
+        for attempt in range(RETRY_ATTEMPTS + 1):
+            try:
+                response = await self._client.post(self._url, json=payload, headers={"x-goog-api-key": self._key})
+            except httpx.HTTPError as exc:
+                raise LLMError(f"falha de rede: {type(exc).__name__}") from exc
+            if response.status_code == 200:
+                break
             # O corpo do erro pode ecoar o pedido; só o status vai para o log.
-            logger.warning("gemini_error", status=response.status_code)
-            raise LLMError(f"HTTP {response.status_code}")
+            logger.warning("gemini_error", status=response.status_code, attempt=attempt + 1)
+            if response.status_code not in RETRY_STATUS or attempt == RETRY_ATTEMPTS:
+                raise LLMError(f"HTTP {response.status_code}")
+            # Limite por minuto ou sobrecarga: espera o que o provedor pedir, com teto.
+            await self._sleep(min(_retry_delay(response) or 2.0 * (attempt + 1), RETRY_MAX_WAIT_SECONDS))
         try:
             return parse_gemini(response.json())
         except ValueError as exc:

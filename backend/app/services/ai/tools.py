@@ -132,6 +132,14 @@ async def clinic_facts(ctx: ClinicContext) -> dict[str, Any]:
     return {"specialties": list(specialties.values()), "professionals": professionals, "insurances": insurances}
 
 
+WEEKDAYS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+
+
+def weekday_name(day: date) -> str:
+    """Dia da semana por extenso. O servidor informa; o modelo não calcula calendário."""
+    return WEEKDAYS[day.weekday()]
+
+
 async def describe(ctx: ClinicContext, entry: CalendarEntry, *, with_patient: bool = False) -> dict[str, Any]:
     local = ctx.local(entry.starts_at)
     professional = await catalog_repo.get_professional(ctx.session, ctx.clinic_id, entry.professional_id)
@@ -139,6 +147,7 @@ async def describe(ctx: ClinicContext, entry: CalendarEntry, *, with_patient: bo
     item = {
         "appointmentId": str(entry.id),
         "date": local.date().isoformat(),
+        "weekday": weekday_name(local.date()),
         "start": format_time(local.hour * 60 + local.minute),
         "duration": int((entry.ends_at - entry.starts_at).total_seconds() // 60),
         "status": entry.status,
@@ -184,6 +193,7 @@ async def find_slots(
                 options.append(
                     {
                         "date": day.isoformat(),
+                        "weekday": weekday_name(day),
                         "professionalId": person["id"],
                         "professional": person["name"],
                         "slots": slots[:MAX_SLOTS_PER_DAY],
