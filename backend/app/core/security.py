@@ -43,12 +43,12 @@ def create_token(settings: Settings, kind: TokenKind, user_id: uuid.UUID, clinic
     )
     now = datetime.now(UTC)
     claims = {"sub": str(user_id), "clinic": str(clinic_id), "kind": kind, "iat": now, "exp": now + lifetime}
-    return jwt.encode(claims, settings.jwt_secret, algorithm=ALGORITHM)
+    return jwt.encode(claims, settings.jwt_secret.get_secret_value(), algorithm=ALGORITHM)
 
 
 def decode_token(settings: Settings, token: str, kind: TokenKind) -> TokenClaims:
     try:
-        claims = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
+        claims = jwt.decode(token, settings.jwt_secret.get_secret_value(), algorithms=[ALGORITHM])
         if claims.get("kind") != kind:
             raise jwt.InvalidTokenError("wrong kind")
         return TokenClaims(uuid.UUID(claims["sub"]), uuid.UUID(claims["clinic"]), kind)

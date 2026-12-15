@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     test_database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5433/clinia_test"
 
     # --- JWT ---
-    jwt_secret: str = "change-me-in-production"
+    jwt_secret: SecretStr = SecretStr("change-me-in-production")
     jwt_access_minutes: int = 30
     jwt_refresh_days: int = 7
 
@@ -100,8 +100,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _require_production_secrets(self) -> "Settings":
         """Em produção a API não sobe com o segredo padrão nem com um segredo curto."""
+        secret = self.jwt_secret.get_secret_value()
         if self.app_env == "production" and (
-            self.jwt_secret == "change-me-in-production" or len(self.jwt_secret) < 32
+            secret == "change-me-in-production" or len(secret) < 32
         ):
             raise ValueError("APP_ENV=production exige JWT_SECRET próprio, com 32 caracteres ou mais")
         return self
