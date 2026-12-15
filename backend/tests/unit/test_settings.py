@@ -16,6 +16,7 @@ from app.core.config import Settings
             "postgresql+asyncpg://u:p@db.example:5432/postgres?ssl=require",
         ),
         ("postgresql+asyncpg://u:p@localhost:5432/clinia", "postgresql+asyncpg://u:p@localhost:5432/clinia"),
+        (" postgresql://u:p@db.example:5432/postgres \n", "postgresql+asyncpg://u:p@db.example:5432/postgres"),
     ],
 )
 def test_database_url_accepts_managed_provider_formats(given: str, expected: str):

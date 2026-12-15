@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     @classmethod
     def _ensure_asyncpg(cls, v: str) -> str:
         """Aceita a URL como os provedores gerenciados entregam (Supabase, Railway)."""
+        v = v.strip()  # espaço colado no painel vira parte do nome do banco (erro 3D000)
         for scheme in ("postgresql://", "postgres://"):
             if v.startswith(scheme):
                 v = v.replace(scheme, "postgresql+asyncpg://", 1)
